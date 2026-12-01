@@ -19,7 +19,8 @@ import { EditorView } from "@codemirror/view";
 import { lockAINote } from "./ai/note-lock";
 import {
 	addWordToDictionaryText,
-	BUILTIN_PROMPTS,
+	getBuiltinPrompt,
+	getPromptLibrary,
 	DEFAULT_PALETTE,
 	DEFAULT_SETTINGS,
 	FORM_TYPES,
@@ -321,7 +322,7 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		// défaut elles-mêmes pour le reste de la session. On clone donc
 		// systématiquement les entrées pour obtenir un tableau indépendant.
 		this.settings.savedPrompts = (this.settings.savedPrompts ?? []).map((p) => ({ ...p }));
-		let needsPersist = this.ensureBuiltinPrompts() || unknownEngine || Object.keys(previousPacks).length !== Object.keys(this.settings.resourcePacks).length || secretsMigrated;
+		let needsPersist = unknownEngine || Object.keys(previousPacks).length !== Object.keys(this.settings.resourcePacks).length || secretsMigrated;
 		if (this.settings.mode === "tic-ia") {
 			this.settings.mode = "ternary";
 			needsPersist = true;
@@ -349,58 +350,21 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		}
 	}
 
-	/**
-	 * Garantit que tous les prompts système (BUILTIN_PROMPTS, un par fichier
-	 * ai/prompt-*.md) sont bien présents dans settings.savedPrompts — y
-	 * compris s'ils ont été ajoutés après l'installation initiale du plugin
-	 * (nouveau prompt système livré dans une mise à jour) ou si l'un d'eux a
-	 * disparu de data.json pour une raison quelconque. Ne touche jamais un
-	 * prompt système déjà présent (pas d'écrasement d'une éventuelle
-	 * modification manuelle de data.json). Renvoie true si une entrée a été
-	 * ajoutée (à persister).
-	 */
-	private ensureBuiltinPrompts(): boolean {
-		let changed = false;
-		for (const builtin of BUILTIN_PROMPTS) {
-			const existing = this.settings.savedPrompts.find((p) => p.name === builtin.name);
-			if (!existing) {
-				this.settings.savedPrompts.push({ ...builtin });
-				changed = true;
-			} else if (!existing.builtin) {
-				// Entrée créée par une version antérieure à l'ajout du champ
-				// `builtin` (ou sauvegardée avant ce correctif) : son nom
-				// correspond à un prompt système, on la marque donc non
-				// supprimable sans toucher à son contenu ni à son modèle.
-				existing.builtin = true;
-				changed = true;
-			}
-		}
-		return changed;
-	}
-
-	/**
-	 * Garantit que settings.activePromptName (affiché dans le menu déroulant
-	 * "Prompt enregistré") correspond réellement au contenu de
-	 * settings.aiPrompt (affiché dans la zone de texte) — sinon le menu
-	 * affiche un nom qui ne correspond pas au texte visible, ce qui est
-	 * trompeur. Deux cas gérés :
-	 * 1. Mise à jour depuis une version sans bibliothèque de prompts : aucun
-	 *    `activePromptName` n'existait, mais le contenu sauvegardé peut
-	 *    correspondre exactement à l'un des prompts fournis par défaut (ex.
-	 *    l'ancien prompt unique, devenu "Révision stylistique") : on
-	 *    retrouve alors son nom automatiquement.
-	 * 2. `activePromptName` est défini mais ne correspond plus au contenu
-	 *    réel (le texte a été modifié depuis, ou l'entrée a été supprimée de
-	 *    la bibliothèque) : on détache le nom, pour que l'interface affiche
-	 *    honnêtement "(non enregistré)" plutôt qu'un nom erroné.
-	 * Renvoie true si une correction a été appliquée (à persister).
-	 */
+	/** Un nom système charge le fichier livré ; les autres noms suivent la bibliothèque personnelle. */
 	private reconcileActivePrompt(): boolean {
 		const { aiPrompt, activePromptName, savedPrompts } = this.settings;
-		const matchByNameAndContent = savedPrompts.find((p) => p.name === activePromptName && p.prompt === aiPrompt);
+		const builtin = getBuiltinPrompt(activePromptName ?? "");
+		if (builtin) {
+			this.settings.aiPrompt = builtin.prompt;
+			this.settings.activePromptName = builtin.name;
+			return aiPrompt !== builtin.prompt || activePromptName !== builtin.name;
+		}
+		const library = getPromptLibrary(savedPrompts);
+		const matchByNameAndContent = library.find((p) => p.name === activePromptName && p.prompt === aiPrompt);
 		if (matchByNameAndContent) return false; // déjà cohérent
-		const matchByContent = savedPrompts.find((p) => p.prompt === aiPrompt);
-		this.settings.activePromptName = matchByContent ? matchByContent.name : null;
+		const name = library.find((p) => p.prompt === aiPrompt)?.name ?? null;
+		if (activePromptName === name) return false;
+		this.settings.activePromptName = name;
 		return true;
 	}
 

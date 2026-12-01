@@ -87,7 +87,7 @@ async function main() {
 	const dataSources = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z", "--", "plugin/data"], { encoding: "utf8" }).split("\0").filter(file => file && existsSync(file));
 	assert.ok(dataSources.every(file => file.endsWith(".json")), "Les sources de plugin/data doivent être uniquement des JSON d’analyse");
 	const modules = await build({
-		stdin: { contents: "export * from \"./plugin/current-note\"; export { undo, redo } from \"@codemirror/commands\"; export { synonymContext, parseSynonyms, runSynonyms } from \"./plugin/ai/synonyms\"; export * from \"./plugin/ui/left-sidebar-toggle\"; export * from \"./plugin/ui/analysis-navigation\"; export * from \"./plugin/ui/single-note\"; export * from \"./plugin/modes/formes\"; export { DEFAULT_SETTINGS, FORM_TYPES } from \"./plugin/types\"; export { default as gzipData } from \"./plugin/vendor/grammalecte/gc_rules_graph.js?gzip\"; export { EditorState } from \"@codemirror/state\"; export * from \"./plugin/ai/ai-extension\"; export * from \"./plugin/ai/protected-links\"; export * from \"./plugin/markdown-links\"; export * from \"./plugin/ai/clean\"; export * from \"./plugin/modes/punctuation\"; export * from \"./plugin/modes/repetition\"; export * from \"./plugin/modes/stereotype\"; export * from \"./plugin/modes/clause-split\"; export * from \"./plugin/modes/structure-report\"; export * from \"./plugin/modes/statistics\"; export * from \"./plugin/modes/structure-signature\"; export * from \"./plugin/modes/ternary\"; export * from \"./plugin/modes/tic-ia\"; export { engineScripts } from \"./plugin/modes/grammalecte-resources\"; export { default as FinitionPlugin } from \"./main\";", resolveDir: process.cwd() },
+		stdin: { contents: "export * from \"./plugin/current-note\"; export { undo, redo } from \"@codemirror/commands\"; export { synonymContext, parseSynonyms, runSynonyms } from \"./plugin/ai/synonyms\"; export * from \"./plugin/ui/left-sidebar-toggle\"; export * from \"./plugin/ui/analysis-navigation\"; export * from \"./plugin/ui/single-note\"; export * from \"./plugin/modes/formes\"; export { DEFAULT_SETTINGS, FORM_TYPES, getBuiltinPrompt, getPromptLibrary } from \"./plugin/types\"; export { default as gzipData } from \"./plugin/vendor/grammalecte/gc_rules_graph.js?gzip\"; export { EditorState } from \"@codemirror/state\"; export * from \"./plugin/ai/ai-extension\"; export * from \"./plugin/ai/protected-links\"; export * from \"./plugin/markdown-links\"; export * from \"./plugin/ai/clean\"; export * from \"./plugin/modes/punctuation\"; export * from \"./plugin/modes/repetition\"; export * from \"./plugin/modes/stereotype\"; export * from \"./plugin/modes/clause-split\"; export * from \"./plugin/modes/structure-report\"; export * from \"./plugin/modes/statistics\"; export * from \"./plugin/modes/structure-signature\"; export * from \"./plugin/modes/ternary\"; export * from \"./plugin/modes/tic-ia\"; export { engineScripts } from \"./plugin/modes/grammalecte-resources\"; export { default as FinitionPlugin } from \"./main\";", resolveDir: process.cwd() },
 		bundle: true, platform: "node", format: "cjs", write: false, loader: { ".md": "text" }, external: ["obsidian"], plugins: [rawAssets],
 	});
 	const notices: string[] = [];
@@ -168,6 +168,8 @@ async function main() {
 		addLeftSidebarToggle: typeof import("../plugin/ui/left-sidebar-toggle").addLeftSidebarToggle;
 		gzipData: Uint8Array;
 		DEFAULT_SETTINGS: typeof import("../plugin/types").DEFAULT_SETTINGS;
+		getBuiltinPrompt: typeof import("../plugin/types").getBuiltinPrompt;
+		getPromptLibrary: typeof import("../plugin/types").getPromptLibrary;
 		FORM_TYPES: typeof import("../plugin/types").FORM_TYPES;
 		hasNegation: typeof import("../plugin/modes/formes").hasNegation;
 		computeFormHighlights: typeof import("../plugin/modes/formes").computeFormHighlights;
@@ -440,6 +442,53 @@ async function main() {
 	assert.equal(api.cleanTypography(ellipses), normalizedEllipses);
 	assert.equal(api.fixPunctuationSpacing(normalizedEllipses), normalizedEllipses);
 	assert.ok(!/\brequire\s*\(\s*["'](?:node:)?fs(?:\/promises)?["']\s*\)/u.test(api.engineScripts.join("\n")), "Grammalecte embarque un accès direct au système de fichiers");
+	const revisionFile = readFileSync(new URL("../plugin/ai/prompt-revision.md", import.meta.url), "utf8");
+	assert.equal(api.DEFAULT_SETTINGS.savedPrompts[1].prompt, revisionFile.split(/\r?\n/u).slice(1).join("\n").trim(), "Le prompt de révision embarqué ne correspond pas au fichier source");
+	for (const factory of api.DEFAULT_SETTINGS.savedPrompts) {
+		for (const name of [factory.name, ` ${factory.name.toLocaleUpperCase("fr")} `, factory.name.normalize("NFD"), factory.name.replace(/ /gu, "\u00a0  ")]) {
+			assert.equal(api.getBuiltinPrompt(name)?.name, factory.name, "Un nom de prompt d’origine peut être réutilisé avec une autre casse ou des espaces");
+		}
+		assert.equal(api.getBuiltinPrompt(`${factory.name} personnel`), undefined, "Un nom personnel distinct est réservé par erreur");
+		const previous = "Ancien prompt fourni avec le plugin.";
+		for (const active of [
+			{ name: factory.name, text: previous, expected: factory.prompt, expectedName: factory.name },
+			{ name: factory.name.toLocaleUpperCase("fr"), text: previous, expected: factory.prompt, expectedName: factory.name },
+			{ name: null, text: previous, expected: previous, expectedName: "Personnel" },
+			{ name: null, text: "Brouillon personnel.", expected: "Brouillon personnel.", expectedName: null },
+			{ name: factory.name, text: "Ancienne copie active.", expected: factory.prompt, expectedName: factory.name },
+			{ name: "Personnel", text: previous, expected: previous, expectedName: "Personnel" },
+		]) {
+			const updated = new api.FinitionPlugin();
+			const personal = { name: "Personnel", prompt: previous, model: "modele-personnel", builtin: false };
+			updated.saved = { savedPrompts: [{ ...factory, prompt: previous, model: "modele-dedie", builtin: false }, personal], activePromptName: active.name, aiPrompt: active.text, aiModel: "modele-actif" };
+			const originalLibrary = JSON.stringify(updated.saved.savedPrompts);
+			await updated.loadSettings();
+			const library = api.getPromptLibrary(updated.settings.savedPrompts);
+			const refreshed = library.find(prompt => prompt.name === factory.name)!;
+			assert.equal(refreshed.prompt, factory.prompt, "Une ancienne copie empêche la mise à jour d’un prompt d’origine");
+			assert.equal(refreshed.builtin, true);
+			assert.equal(refreshed.model, "modele-dedie", "Actualiser un prompt d’origine perd son modèle dédié");
+			assert.equal(library.filter(prompt => api.getBuiltinPrompt(prompt.name)?.name === factory.name).length, 1, "Un nom système existe en double dans la bibliothèque");
+			assert.equal(JSON.stringify(updated.settings.savedPrompts), originalLibrary, "Le chargement renomme ou écrase la bibliothèque locale");
+			assert.equal(updated.settings.aiModel, "modele-actif");
+			assert.equal(updated.settings.aiPrompt, active.expected, "Le prompt actif reste obsolète ou un brouillon personnel est écrasé");
+			assert.equal(updated.settings.activePromptName, active.expectedName);
+			assert.equal(JSON.stringify(updated.settings.savedPrompts.find(prompt => prompt.name === personal.name)), JSON.stringify(personal), "Un prompt personnel est modifié par la mise à jour des originaux");
+			assert.equal(JSON.stringify(updated.saved.savedPrompts), originalLibrary, "Le chargement modifie les prompts locaux enregistrés");
+			const snapshot = JSON.stringify(updated.settings.savedPrompts);
+			await updated.loadSettings();
+			assert.equal(JSON.stringify(updated.settings.savedPrompts), snapshot, "Un rechargement duplique ou altère les prompts");
+		}
+		const overwritten = new api.FinitionPlugin();
+		const occupied = { name: `${factory.name} (copie)`, prompt: "Une copie personnelle déjà présente.", model: "", builtin: false };
+		overwritten.saved = { savedPrompts: [{ ...factory, prompt: previous }, occupied], aiPrompt: previous, activePromptName: factory.name };
+		await overwritten.loadSettings();
+		assert.equal(overwritten.settings.savedPrompts.find(prompt => prompt.name === occupied.name)?.prompt, occupied.prompt, "Le chargement écrase une copie personnelle existante");
+		assert.equal(overwritten.settings.savedPrompts.find(prompt => prompt.name === factory.name)?.prompt, previous, "Un prompt local portant un nom système est écrasé");
+		assert.equal(overwritten.settings.savedPrompts.length, 2, "Le chargement crée des copies de migration");
+		assert.equal(overwritten.settings.aiPrompt, factory.prompt, "Un prompt local portant un nom système prend la priorité sur le fichier livré");
+	}
+	assert.equal(JSON.stringify(api.getPromptLibrary([])), JSON.stringify(api.DEFAULT_SETTINGS.savedPrompts), "Les prompts système dépendent de la présence de copies locales");
 	const plugin = new api.FinitionPlugin();
 	plugin.saved = { mode: "tic-ia" };
 	await plugin.loadSettings();

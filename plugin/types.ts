@@ -38,8 +38,8 @@ export const FORM_TYPES = [
 // tableau BUILTIN_PROMPT_RAWS. Esbuild ne sachant pas importer un dossier
 // entier par motif (pas de glob), cette liste doit être tenue à jour à la
 // main — mais c'est la SEULE étape : tout le reste (menu déroulant,
-// protection contre la suppression, réinjection si l'entrée a disparu de
-// data.json) suit automatiquement depuis ce tableau.
+// protection contre la suppression et priorité sur les copies locales)
+// suit automatiquement depuis ce tableau.
 import RAW_PROMPT_CORRECTIONS from "./ai/prompt-corrections.md";
 import RAW_PROMPT_REVISION from "./ai/prompt-revision.md";
 import type { ResourcePack } from "./linguistic-files";
@@ -57,8 +57,8 @@ export interface SavedPrompt {
 	// inchangé.
 	model: string;
 	// Prompt fourni avec le plugin (ai/prompt-*.md) : non supprimable depuis
-	// les réglages, et automatiquement réinjecté s'il venait à manquer de
-	// data.json. Un prompt créé par l'utilisateur via "Enregistrer sous ce
+	// les réglages, et chargé depuis les fichiers livrés avec le plugin.
+	// Un prompt créé par l'utilisateur via "Enregistrer sous ce
 	// nom" a toujours `builtin: false`.
 	builtin: boolean;
 }
@@ -79,6 +79,18 @@ function parsePromptFile(raw: string): SavedPrompt {
 
 /** Les prompts système, dans l'ordre de BUILTIN_PROMPT_RAWS (le premier est le défaut). */
 export const BUILTIN_PROMPTS: SavedPrompt[] = BUILTIN_PROMPT_RAWS.map(parsePromptFile);
+
+export function getBuiltinPrompt(name: string): SavedPrompt | undefined {
+	const key = (value: string) => value.normalize("NFC").trim().replace(/\s+/gu, " ").toLocaleLowerCase("fr");
+	return BUILTIN_PROMPTS.find(prompt => key(prompt.name) === key(name));
+}
+
+export function getPromptLibrary(saved: readonly SavedPrompt[]): SavedPrompt[] {
+	return [
+		...BUILTIN_PROMPTS.map(prompt => ({ ...prompt, model: saved.find(local => getBuiltinPrompt(local.name)?.name === prompt.name)?.model ?? prompt.model })),
+		...saved.filter(prompt => !getBuiltinPrompt(prompt.name)),
+	];
+}
 
 /** Nombre de classes de couleur disponibles dans styles.css (.finition-color-0 à -19). */
 export const PALETTE_SIZE = 16;

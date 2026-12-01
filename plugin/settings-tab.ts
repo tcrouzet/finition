@@ -6,7 +6,7 @@ import { resourceEngines, resourceLabels } from "./linguistic-files";
 import { finitionSynonymMetadata, isSynonymDocumentation, synonymDocumentation, synonymFileLimit, type SynonymMetadata } from "./synonyms";
 import type FinitionPlugin from "./main";
 import { neuralDocumentation, neuralFileLimit } from "./neural-models";
-import { DEFAULT_PALETTE, DEFAULT_SETTINGS, FORM_TYPES, parseGrammalecteDictionary, parseStopWords } from "./types";
+import { DEFAULT_PALETTE, DEFAULT_SETTINGS, FORM_TYPES, getBuiltinPrompt, getPromptLibrary, parseGrammalecteDictionary, parseStopWords } from "./types";
 import { dictionaryDocumentation, dictionaryCommands, dictionaryLabels, isPublicDictionaryKind, publicDictionaryMetadata, type DictionaryKind } from "./dictionaries";
 import { lexiconDocumentation, publicLexiconMetadata } from "./lexicon/dictionaries";
 import AI_MODEL_PRESETS from "./ai/models.json";
@@ -562,6 +562,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 
 	private displayAICorrections(containerEl: HTMLElement): void {
 		containerEl = this.section(containerEl, "Corrections IA");
+		const prompts = getPromptLibrary(this.plugin.settings.savedPrompts);
 		if (this.detectedCodexPath === undefined) {
 			this.detectedCodexPath = null;
 			queueMicrotask(() => { void this.detectCodex(); });
@@ -571,8 +572,8 @@ export class FinitionSettingTab extends PluginSettingTab {
 			queueMicrotask(() => { void this.detectClaudeCode(); });
 		}
 		const models = [...AI_MODEL_PRESETS];
-		if (this.codexAvailable || this.plugin.settings.aiModel === CODEX_MODEL || this.pendingPromptModel === CODEX_MODEL || this.plugin.settings.savedPrompts.some(prompt => prompt.model === CODEX_MODEL)) models.push({ value: CODEX_MODEL, label: this.codexAvailable ? "Codex" : "Codex (indisponible)" });
-		if (this.claudeCodeAvailable || this.plugin.settings.aiModel === CLAUDE_CODE_MODEL || this.pendingPromptModel === CLAUDE_CODE_MODEL || this.plugin.settings.savedPrompts.some(prompt => prompt.model === CLAUDE_CODE_MODEL)) models.push({ value: CLAUDE_CODE_MODEL, label: this.claudeCodeAvailable ? "Claude Code" : "Claude Code (indisponible)" });
+		if (this.codexAvailable || this.plugin.settings.aiModel === CODEX_MODEL || this.pendingPromptModel === CODEX_MODEL || prompts.some(prompt => prompt.model === CODEX_MODEL)) models.push({ value: CODEX_MODEL, label: this.codexAvailable ? "Codex" : "Codex (indisponible)" });
+		if (this.claudeCodeAvailable || this.plugin.settings.aiModel === CLAUDE_CODE_MODEL || this.pendingPromptModel === CLAUDE_CODE_MODEL || prompts.some(prompt => prompt.model === CLAUDE_CODE_MODEL)) models.push({ value: CLAUDE_CODE_MODEL, label: this.claudeCodeAvailable ? "Claude Code" : "Claude Code (indisponible)" });
 
 		const apiKeyDesc = createFragment();
 		apiKeyDesc.appendChild(
@@ -789,15 +790,10 @@ export class FinitionSettingTab extends PluginSettingTab {
 			});
 
 		const UNSAVED_VALUE = "__unsaved__";
-		// "Corrections" et "Révision stylistique" sont fournis d'origine dans
-		// settings.savedPrompts (voir DEFAULT_SETTINGS dans types.ts) : la
-		// bibliothèque n'est donc normalement jamais vide. Le cas "non
-		// enregistré" ci-dessous ne sert qu'à représenter un prompt modifié
-		// depuis sa dernière sauvegarde (ou si l'utilisateur a supprimé toute
-		// la bibliothèque), sans jamais écraser silencieusement son contenu.
+		// Les prompts système proviennent des fichiers livrés, les autres des réglages locaux.
 		const activeMatchesSaved =
 			this.plugin.settings.activePromptName !== null &&
-			this.plugin.settings.savedPrompts.some((p) => p.name === this.plugin.settings.activePromptName);
+			prompts.some((p) => p.name === this.plugin.settings.activePromptName);
 
 		new Setting(containerEl)
 			.setName("Prompt enregistré")
@@ -806,14 +802,14 @@ export class FinitionSettingTab extends PluginSettingTab {
 				if (!activeMatchesSaved) {
 					dropdown.addOption(UNSAVED_VALUE, "Non enregistré");
 				}
-				for (const saved of this.plugin.settings.savedPrompts) {
+				for (const saved of prompts) {
 					dropdown.addOption(saved.name, saved.name);
 				}
 				dropdown
 					.setValue(activeMatchesSaved ? (this.plugin.settings.activePromptName as string) : UNSAVED_VALUE)
 					.onChange(async (value) => {
 						if (value === UNSAVED_VALUE) return; // option de simple affichage, rien à charger
-						const saved = this.plugin.settings.savedPrompts.find((p) => p.name === value);
+						const saved = prompts.find((p) => p.name === value);
 						if (saved) {
 							this.plugin.settings.aiPrompt = saved.prompt;
 							this.plugin.settings.activePromptName = saved.name;
@@ -865,7 +861,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 		// pour ce prompt" dans CETTE session de réglages (pendingPromptName /
 		// pendingPromptModel valent alors encore null).
 		const activeSavedEntry = activeMatchesSaved
-			? this.plugin.settings.savedPrompts.find((p) => p.name === this.plugin.settings.activePromptName)
+			? prompts.find((p) => p.name === this.plugin.settings.activePromptName)
 			: undefined;
 		if (this.pendingPromptName === null) {
 			this.pendingPromptName = this.plugin.settings.activePromptName ?? "";
@@ -876,8 +872,12 @@ export class FinitionSettingTab extends PluginSettingTab {
 		const setPromptModel = async (value: string) => {
 			this.pendingPromptModel = value;
 			const settings = this.plugin.settings;
-			const saved = settings.savedPrompts.find(prompt => prompt.name === settings.activePromptName && prompt.prompt === settings.aiPrompt && prompt.name === this.pendingPromptName?.trim());
-			if (saved) saved.model = value;
+			const saved = prompts.find(prompt => prompt.name === settings.activePromptName && prompt.prompt === settings.aiPrompt && prompt.name === this.pendingPromptName?.trim());
+			if (saved) {
+				const local = settings.savedPrompts.find(prompt => prompt.name === saved.name || saved.builtin && getBuiltinPrompt(prompt.name)?.name === saved.name);
+				if (local) local.model = value;
+				else settings.savedPrompts.push({ ...saved, model: value });
+			}
 			if (value) settings.aiModel = value;
 			await this.plugin.saveSettings();
 		};
@@ -936,7 +936,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 
 		new Setting(containerEl)
 			.setName("Enregistrer sous ce nom")
-			.setDesc("Sauvegarde le texte et le modèle du prompt ci-dessus dans la bibliothèque, sous ce nom (écrase le prompt existant s'il porte déjà ce nom).")
+			.setDesc("Enregistre ou remplace un prompt personnel. Les noms des prompts d’origine sont réservés.")
 			.addText((text) => {
 				text.setPlaceholder("Littéraire, sobre, journalistique…").setValue(this.pendingPromptName as string);
 				text.onChange((value) => {
@@ -950,16 +950,16 @@ export class FinitionSettingTab extends PluginSettingTab {
 					.onClick(async () => {
 						const name = (this.pendingPromptName ?? "").trim();
 						if (!name) return;
+						if (getBuiltinPrompt(name)) {
+							new Notice("Ce nom est réservé à un prompt d’origine. Choisis un autre nom.");
+							return;
+						}
 						const existingIndex = this.plugin.settings.savedPrompts.findIndex((p) => p.name === name);
-						const wasBuiltin = existingIndex >= 0 && this.plugin.settings.savedPrompts[existingIndex].builtin;
 						const entry = {
 							name,
 							prompt: this.plugin.settings.aiPrompt,
 							model: this.pendingPromptModel ?? "",
-							// Écraser le contenu d'un prompt système (même nom)
-							// ne le rend pas supprimable pour autant ; un prompt
-							// réellement nouveau, lui, est toujours supprimable.
-							builtin: wasBuiltin,
+							builtin: false,
 						};
 						if (existingIndex >= 0) {
 							this.plugin.settings.savedPrompts[existingIndex] = entry;
@@ -975,12 +975,9 @@ export class FinitionSettingTab extends PluginSettingTab {
 					})
 			);
 
-		// Recharge le prompt système par défaut (premier de BUILTIN_PROMPTS,
-		// "Corrections") s'il existe encore dans la bibliothèque, sinon
-		// retombe sur son contenu d'usine sans nom associé — jamais une
-		// bibliothèque laissée vide par erreur.
+		// Recharge le premier prompt système, indépendamment des copies enregistrées.
 		const resetToFactoryDefault = () => {
-			const factory = this.plugin.settings.savedPrompts.find((p) => p.name === DEFAULT_SETTINGS.activePromptName);
+			const factory = prompts.find((p) => p.name === DEFAULT_SETTINGS.activePromptName);
 			this.plugin.settings.aiPrompt = factory ? factory.prompt : DEFAULT_SETTINGS.aiPrompt;
 			this.plugin.settings.activePromptName = factory ? factory.name : null;
 			this.pendingPromptName = null;
