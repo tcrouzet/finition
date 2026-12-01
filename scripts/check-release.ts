@@ -1,6 +1,7 @@
 import * as assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
 import * as path from "node:path";
 import * as process from "node:process";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
@@ -24,7 +25,7 @@ assert.deepEqual(attest?.with?.["subject-path"].trim().split(/\s+/).sort(), ["ma
 const publication = workflow.jobs.build.steps.find(step => step.name === "Publish data and plugin separately")?.run;
 assert.ok(publication, "Étape de publication absente");
 const directory = mkdtempSync(path.join(tmpdir(), "finition-release-"));
-const scenarios = ["mismatch", "ok", "trunk", "api-failure", "build-failure", "resource-failure", "push-failure", "tag-push-failure", "lint-failure", "typecheck-failure", "wrong-branch", "dirty"];
+const scenarios = ["mismatch", "ok", "trunk", "api-failure", "toolbox-failure", "build-failure", "resource-failure", "push-failure", "tag-push-failure", "lint-failure", "typecheck-failure", "structure-failure", "wrong-branch", "dirty"];
 try {
 	for (const scenario of scenarios) {
 		const root = path.join(directory, scenario);
@@ -48,13 +49,18 @@ try {
 		mkdirSync(scripts, { recursive: true });
 		const script = path.join(repository, "release.sh");
 		copyFileSync(new URL("../release.sh", import.meta.url), script);
+		mkdirSync(path.join(repository,"scripts"),{recursive:true});
+		writeFileSync(path.join(repository,"scripts/toolbox.ts"),"if(process.env.RELEASE_TEST_CASE==='toolbox-failure')throw Error('Toolbox fixture failure');\n");
+		mkdirSync(path.join(repository,"node_modules/.bin"),{recursive:true});
+		symlinkSync(fileURLToPath(new URL("../node_modules/.bin/jiti",import.meta.url)),path.join(repository,"node_modules/.bin/jiti"));
+		writeFileSync(path.join(scripts,"check-structure.ts"),"if(process.env.RELEASE_TEST_CASE==='structure-failure')throw Error('Structure fixture failure');\n");
 		writeFileSync(path.join(repository, "manifest.json"), JSON.stringify({ id: "test", version: "1.2.3", minAppVersion: "1.4.0", description: "Test." }));
 		writeFileSync(path.join(repository, "package.json"), JSON.stringify({ name: "release-fixture", version: "1.2.3", scripts: { lint: scenario === "lint-failure" ? "node -e 'process.exit(1)'" : "node -e 'process.exit(0)'", typecheck: scenario === "typecheck-failure" ? "node -e 'process.exit(1)'" : "node -e 'process.exit(0)'", build: scenario === "build-failure" ? "node -e 'process.exit(1)'" : "node build.cjs", resources: scenario === "resource-failure" ? "node -e 'process.exit(1)'" : "node package-resources.cjs" } }));
 		writeFileSync(path.join(repository, "package-lock.json"), JSON.stringify({ name: "release-fixture", version: "1.2.3", lockfileVersion: 3, packages: { "": { name: "release-fixture", version: "1.2.3" } } }));
 		writeFileSync(path.join(repository, "package-resources.cjs"), `const fs=require("node:fs"),path=require("node:path"); fs.mkdirSync(process.argv[2],{recursive:true}); for(const name of ${JSON.stringify(resourcePacks.map(pack => `${pack}-resources.json`))}) fs.writeFileSync(path.join(process.argv[2],name),"{}");`);
 		if (scenario !== "ok") writeFileSync(path.join(repository, "versions.json"), '{"1.2.3":"1.4.0"}');
 		writeFileSync(path.join(repository, "build.cjs"), 'require("node:fs").writeFileSync("main.js", "module.exports = {};");');
-		writeFileSync(path.join(repository, ".gitignore"), "main.js\n");
+		writeFileSync(path.join(repository, ".gitignore"), "main.js\nnode_modules/\n");
 		writeFileSync(path.join(repository, "styles.css"), ".test {}\n");
 		writeFileSync(path.join(bin, "gh"), `#!/bin/bash
 set -euo pipefail
@@ -123,6 +129,10 @@ esac
 		if (scenario === "resource-failure") {
 			assert.equal(local.version, "1.2.3", scenario);
 			assert.equal(run("git", ["rev-list", "--count", "HEAD"]), "1", "Un pack incomplet ne doit pas déclencher de commit");
+		}
+		if (scenario === "toolbox-failure") {
+			assert.equal(local.version, "1.2.3", "Un échec de synchronisation ne doit pas changer la version");
+			assert.equal(run("git", ["rev-list", "--count", "HEAD"]), "1", "Un échec de synchronisation ne doit pas déclencher de commit");
 		}
 		if (succeeds) {
 			const published = JSON.parse(run("git", ["--git-dir", remote, "show", `${branch}:manifest.json`])) as unknown;

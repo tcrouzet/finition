@@ -1,8 +1,5 @@
+export {hasResponseText} from '../obsidian-toolbox/src/ai/clean';
 import { protectSpans, fixPunctuationSpacing, fixBlankLines } from "../modes/punctuation";
-
-export function hasResponseText(text: unknown): text is string {
-	return typeof text === "string" && /[^\s\p{Cf}]/u.test(text);
-}
 
 export function cleanParagraphStarts(text: string): string {
 	// L’indentation ASCII reste intacte pour les listes et le code Markdown.

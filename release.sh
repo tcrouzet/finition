@@ -10,6 +10,8 @@ REPO=$(jq -er '.nameWithOwner' <<< "$REPOSITORY")
 BRANCH=$(jq -er '.defaultBranchRef.name' <<< "$REPOSITORY")
 [ "$(git branch --show-current)" = "$BRANCH" ] || { echo "Lance release.sh depuis la branche par défaut : $BRANCH" >&2; exit 1; }
 
+npx --no-install jiti scripts/toolbox.ts
+
 RESOURCE_ASSETS_DIR=$(mktemp -d "${TMPDIR:-/tmp}/finition-resources.XXXXXX")
 trap 'rm -rf -- "$RESOURCE_ASSETS_DIR"' EXIT
 npm run resources -- "$RESOURCE_ASSETS_DIR"

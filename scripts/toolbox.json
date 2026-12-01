@@ -1,0 +1,10 @@
+{
+  "files": {
+    "LICENSE": "c1470897e226ad82595355fa93966d409105bb7da68b8aed69ef8a622d7e3ef4",
+    "src/ai/anthropic.ts": "9bee3298112f4270b3c6cf04ac7e6a8ff9b0d5c7c41b95e70d1b5c4635bbed28",
+    "src/ai/clean.ts": "96e1fc00a7216bf76c6da6f87338cc640dc4b8093aa2be4b3c856dee8f51401f",
+    "src/ai/codex-executable.ts": "10e911ccecbb517c089b4ce3fb1a18cdb2c17e4dcbf85154a3e712799d672855",
+    "src/ai/codex.ts": "82c9728b7fe08d49caff3ff9eb47878e246401e8894ec6fe4d3f24d56086d95d",
+    "src/ai/openai.ts": "5cb5aebe1943cea43a4bbd7f985bd65cf944097dec322861f9f27775e9889b91"
+  }
+}
