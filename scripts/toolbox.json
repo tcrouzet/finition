@@ -5,6 +5,24 @@
     "src/ai/clean.ts": "96e1fc00a7216bf76c6da6f87338cc640dc4b8093aa2be4b3c856dee8f51401f",
     "src/ai/codex-executable.ts": "10e911ccecbb517c089b4ce3fb1a18cdb2c17e4dcbf85154a3e712799d672855",
     "src/ai/codex.ts": "82c9728b7fe08d49caff3ff9eb47878e246401e8894ec6fe4d3f24d56086d95d",
-    "src/ai/openai.ts": "5cb5aebe1943cea43a4bbd7f985bd65cf944097dec322861f9f27775e9889b91"
+    "src/ai/openai.ts": "5cb5aebe1943cea43a4bbd7f985bd65cf944097dec322861f9f27775e9889b91",
+    "src/editor/correction-gutter.ts": "d4ead4713fbb537f693db2336a73f6769bb4df9f726b53334042751aa2e2409f",
+    "src/editor/correction-history.ts": "d3ae1b57e0c3dcdc6b9a86d02da9d337485f577506dbfea8a1440ac149922cf6",
+    "src/editor/correction-theme.ts": "41076c2d4502bc344c0d84d92b51d15d060a41832f8960e3c10b9eaf8499fa2b",
+    "src/editor/corrections.ts": "a95ccca94e9359018c79134437559d2a967cac27c9b24ae4097325a0e2e36900",
+    "src/editor/paragraph-preview.ts": "f5b5db1fa7fb1c9c41ab6fabc08daf2f5f824a71fcf3805f1c45ab12f936e952",
+    "src/editor/whitespace-display.ts": "e1a7a497dc213506c456925e0781a37083dfe0d1b8146eef1a412a83251b97b9",
+    "src/text/annotations.ts": "bb97947b8904ef44482ec97864cb4f3677557ff5133cb4610bc6c4b1089690d8",
+    "src/text/chunk.ts": "e86997560c480fae69be0d666cf7525a869cacb179be5f723e0a66da0186c47a",
+    "src/text/clause-split.ts": "2c3a42c5986cd815b9aa37932f70ce41db7f7e17db174b9ec84331ef9857a846",
+    "src/text/corrections.ts": "d9abb6dd026f892fcc5acb00d3241ced2bb022fe6b444aa69c1e2a7547ddb062",
+    "src/text/diff.ts": "8ec4b949fc1e7c58dcc28799273e93eae44f40e319b0dc53bb12a0421b7970e0",
+    "src/text/markdown-links.ts": "b2d84b59498161291ef3dc89741a695f436e0b2ab14910fc156c283d465a058e",
+    "src/text/markdown-tags.ts": "720e8f655f42b66c679695241f8ea7d724697fc8658712a9ecd62a0c77b9d22b",
+    "src/text/protected-links.ts": "3dc63da7371eaaae89d995fe1ba3c2c3a0320868d012e408467902801efb56e7",
+    "src/text/punctuation.ts": "3e34097a3ad40ff31a8178695681466521ff93420f0707fb25e08d7a81560b25",
+    "src/text/typography.ts": "ba82eed21247da21ceac6e552f1758e01b2c60a39c67859e9b8747314745659b",
+    "src/text/units.json": "2793ee9ab61bb063987b8640f6890a0b32107703bc9dd66ca48774be781ee0d4",
+    "src/text/units.json.d.ts": "6115114e7a742ce6b65ac9a4ccaa740286093d77d945c33c0958cc232a3781ab"
   }
 }

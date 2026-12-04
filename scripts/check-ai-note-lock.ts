@@ -23,14 +23,14 @@ export function checkAINoteLock(): void {
 		}
 		undo(view);
 		check(view.state.doc.toString() === source, "Annuler modifie la note pendant l’analyse");
-		for (const selector of [".finition-ai-ins", ".finition-ai-del", ".finition-ai-reject"]) view.dom.querySelector<HTMLElement>(selector)!.click();
+		for (const selector of [".toolbox-correction-ins", ".toolbox-correction-del", ".toolbox-correction-reject"]) view.dom.querySelector<HTMLElement>(selector)!.click();
 		check(view.state.doc.toString() === source && host.aiGroups.length === 1, "Une suggestion reste modifiable pendant l’analyse");
 		release();
 		check(!view.state.readOnly && view.contentDOM.getAttribute("contenteditable") === "true" && !view.dom.hasAttribute("aria-busy"), "La fin de l’analyse ne déverrouille pas la note");
 		const nextRelease = lockAINote(view); release();
 		check(view.state.readOnly, "La fin d’une ancienne analyse déverrouille la suivante");
 		nextRelease();
-		view.dom.querySelector<HTMLElement>(".finition-ai-ins")!.click();
+		view.dom.querySelector<HTMLElement>(".toolbox-correction-ins")!.click();
 		check(view.state.doc.toString() === "Une faute.!" && host.aiGroups.length === 0, "Une correction ne fonctionne plus après déverrouillage");
 		view.dispatch({ effects: external.reconfigure(EditorState.readOnly.of(true)) });
 		lockAINote(view)();

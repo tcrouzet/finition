@@ -17,7 +17,7 @@ export function checkAIHistory(): void {
 		const state = EditorState.create({ doc: text, extensions: [editorInfoField, keymap.of(historyKeymap), finitionAIExtension(host)] });
 		Object.assign(state.field(editorInfoField), { file });
 		const parent = document.body.createDiv(), view = new EditorView({ parent, state });
-		const click = (action: string, id = 0) => view.dom.querySelector<HTMLElement>(`[data-finition-ai-action="${action}"][data-finition-ai-group="${id}"]`)!.click();
+		const click = (action: string, id = 0) => view.dom.querySelector<HTMLElement>(`[data-toolbox-correction-action="${action}"][data-toolbox-correction-group="${id}"]`)!.click();
 		return { view, analysis, click, destroy() { view.destroy(); parent.remove(); } };
 	};
 	for (const kind of ["insertion", "replacement", "deletion"]) for (const action of ["accept", "reject"]) {
@@ -30,7 +30,7 @@ export function checkAIHistory(): void {
 				check(undo(view), `Annuler indisponible : ${kind}, ${action}`);
 				check(view.state.selection.main.empty && view.state.selection.main.head === group.delFrom, "Annuler une décision retourne à l’ancien curseur au lieu de la correction restaurée");
 				check(view.state.doc.toString() === source && JSON.stringify(analysis.aiGroups) === JSON.stringify([group]), "Annuler ne restaure pas le texte et la suggestion");
-				check(!!view.dom.querySelector(".finition-ai-reject"), "La suggestion annulée ne réapparaît pas");
+				check(!!view.dom.querySelector(".toolbox-correction-reject"), "La suggestion annulée ne réapparaît pas");
 				check(redo(view), "Rétablir indisponible");
 				check(view.state.doc.toString() === resolved && analysis.aiGroups.length === 0, "Rétablir ne rejoue pas la décision");
 			}

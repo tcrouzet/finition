@@ -618,36 +618,36 @@ async function main() {
 		view.dispatch({ changes: { from: 0, to: state.doc.length, insert: source } });
 		assert.equal(JSON.stringify(host.aiGroups), before, "Revenir à la note source déplace les suggestions");
 		let removed = "", inserted = "";
-		const redMarkers = new Map<number, { dataset: { finitionAiGroup: string; finitionAiAction: string } }>();
+		const redMarkers = new Map<number, { dataset: { toolboxCorrectionGroup: string; toolboxCorrectionAction: string } }>();
 		const greenMarkers = new Map<number, { dataset: Record<string, string> }>();
 		const buttonsBefore = buttons.length;
 		sandbox.createSpan = (options?: { text?: string }) => ({ dataset: {}, setAttribute() {}, textContent: options?.text ?? "" });
 		instance.decorations.between(0, source.length, (from, to, decoration) => {
 			const spec = decoration.spec as { class?: string; attributes?: Record<string, string>; widget?: { toDOM: () => { textContent: string; dataset: Record<string, string> } } };
-			if (spec.class === "finition-ai-del") {
+			if (spec.class === "toolbox-correction-del") {
 				removed += source.slice(from, to);
-				const id = spec.attributes!["data-finition-ai-group"];
-				redMarkers.set(Number(id), { dataset: { finitionAiGroup: id, finitionAiAction: spec.attributes!["data-finition-ai-action"] } });
+				const id = spec.attributes!["data-toolbox-correction-group"];
+				redMarkers.set(Number(id), { dataset: { toolboxCorrectionGroup: id, toolboxCorrectionAction: spec.attributes!["data-toolbox-correction-action"] } });
 			}
 			if (spec.widget) {
 				const element = spec.widget.toDOM();
 				inserted += element.textContent;
-				if (element.dataset.finitionAiAction === "accept") greenMarkers.set(Number(element.dataset.finitionAiGroup), element);
+				if (element.dataset.toolboxCorrectionAction === "accept") greenMarkers.set(Number(element.dataset.toolboxCorrectionGroup), element);
 			}
 		});
 		assert.equal(removed, host.aiGroups.map(group => group.delText).join(""), "La séquence n’est pas barrée en entier");
 		assert.equal(inserted, host.aiGroups.map(group => group.insText ?? "").join(""), "Le widget altère le remplacement ou son insécable");
-		const controls = buttons.slice(buttonsBefore).filter(button => button.dataset.finitionAiGroup !== undefined);
-		const rejects = controls.filter(button => button.className.includes("finition-ai-reject"));
+		const controls = buttons.slice(buttonsBefore).filter(button => button.dataset.toolboxCorrectionGroup !== undefined);
+		const rejects = controls.filter(button => button.className.includes("toolbox-correction-reject"));
 		assert.equal(rejects.length, host.aiGroups.length, "Chaque correction doit proposer une poubelle pour la refuser");
 		assert.equal(controls.length, rejects.length, "Une coche de validation reste affichée");
 		for (const group of host.aiGroups) {
-			const refuse = rejects.find(button => button.dataset.finitionAiGroup === String(group.id));
+			const refuse = rejects.find(button => button.dataset.toolboxCorrectionGroup === String(group.id));
 			assert.ok(refuse);
 			assert.equal(refuse.attributes["data-icon"], "trash-2", "La poubelle doit refuser la correction");
 		}
 		for (const group of [...host.aiGroups]) {
-			const marker = action === "reject" ? rejects.find(button => button.dataset.finitionAiGroup === String(group.id)) : action === "red" ? redMarkers.get(group.id) ?? greenMarkers.get(group.id) : greenMarkers.get(group.id) ?? redMarkers.get(group.id);
+			const marker = action === "reject" ? rejects.find(button => button.dataset.toolboxCorrectionGroup === String(group.id)) : action === "red" ? redMarkers.get(group.id) ?? greenMarkers.get(group.id) : greenMarkers.get(group.id) ?? redMarkers.get(group.id);
 			assert.ok(marker, `Contrôle ${action} absent`);
 			listeners.get("click")!({ target: { closest: () => marker }, preventDefault() {} } as unknown as MouseEvent);
 		}

@@ -24,7 +24,7 @@ export async function checkCorrectionGutter(): Promise<void> {
 	};
 	const view = create(file), other = create(otherFile);
 	view.dom.scrollIntoView();
-	const bars = () => Array.from(view.dom.querySelectorAll<HTMLElement>(".finition-correction-line"));
+	const bars = () => Array.from(view.dom.querySelectorAll<HTMLElement>(".toolbox-correction-margin-line"));
 	const waitForBars = async (count: number) => {
 		for (let frame = 0; frame < 60; frame++) {
 			if (bars().length === count) return;
@@ -35,11 +35,11 @@ export async function checkCorrectionGutter(): Promise<void> {
 	try {
 		await waitForBars(2);
 		check(!view.dom.querySelector(".cm-gutters"), "Le repère de correction modifie la mise en page de l’éditeur");
-		check(!other.dom.querySelector(".finition-correction-line"), "Une autre note hérite des repères d’erreur");
+		check(!other.dom.querySelector(".toolbox-correction-margin-line"), "Une autre note hérite des repères d’erreur");
 		check(bars().every(bar => getComputedStyle(bar).borderLeftWidth === "2px"), "Le repère vertical n’est pas visible");
 		const rgb = getComputedStyle(bars()[0]).borderLeftColor.match(/\d+/gu)!.map(Number);
 		check(rgb[0] > rgb[1] && rgb[0] > rgb[2], "Le repère de correction doit être rouge");
-		view.dom.querySelector<HTMLElement>(".finition-ai-ins")!.click();
+		view.dom.querySelector<HTMLElement>(".toolbox-correction-ins")!.click();
 		await waitForBars(1);
 		check(view.state.doc.toString().startsWith("Une faute."), "Le repère disparaît sans validation de la correction");
 		analysis.grammalecteErrors = [];
@@ -69,7 +69,7 @@ export async function checkCorrectionGutter(): Promise<void> {
 		const verifyRows = async () => {
 			for (let frame = 0; frame < 4; frame++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
 			const line = view.contentDOM.querySelector<HTMLElement>(".cm-line")!.getBoundingClientRect();
-			const fragments = Array.from(view.dom.querySelectorAll<HTMLElement>(".finition-ai-del, .finition-ai-ins")).flatMap(span => Array.from(span.getClientRects()));
+			const fragments = Array.from(view.dom.querySelectorAll<HTMLElement>(".toolbox-correction-del, .toolbox-correction-ins")).flatMap(span => Array.from(span.getClientRects()));
 			check(bars().length > 1, "Une correction repliée sur plusieurs lignes n’a qu’un repère de paragraphe");
 			for (const bar of bars()) {
 				const rect = bar.getBoundingClientRect();

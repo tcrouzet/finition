@@ -31,10 +31,10 @@ export async function checkAICorrectionLayout(): Promise<void> {
 		host.aiGroupsVersion++;
 		view.dispatch({});
 		await settle();
-		if (!view.dom.querySelector(".finition-ai-ins")) throw new Error("La correction longue n’est pas rendue dans le scénario de mise en page");
+		if (!view.dom.querySelector(".toolbox-correction-ins")) throw new Error("La correction longue n’est pas rendue dans le scénario de mise en page");
 		for (const line of Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"))) {
 			const position = view.posAtDOM(line), block = view.lineBlockAt(position), rect = line.getBoundingClientRect();
-			if (line.querySelector(".finition-ai-ins") && rect.height < 30) throw new Error("Une ligne de correction est traitée comme un paragraphe vide par le thème");
+			if (line.querySelector(".toolbox-correction-ins") && rect.height < 30) throw new Error("Une ligne de correction est traitée comme un paragraphe vide par le thème");
 			if (Math.abs(rect.height - block.height) > 2) throw new Error(`Hauteur IA incohérente : DOM=${rect.height}, CodeMirror=${block.height}, position=${position}`);
 		}
 		const lines = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
@@ -50,7 +50,7 @@ export async function checkAICorrectionLayout(): Promise<void> {
 			view.scrollDOM.scrollTop = top;
 			await settle();
 			const visible = Array.from(view.contentDOM.querySelectorAll<HTMLElement>(".cm-line"));
-			if (!view.dom.querySelector(".finition-ai-ins")) throw new Error(`Les suggestions disparaissent après le défilement : ${top}, plage ${view.viewport.from}–${view.viewport.to}`);
+			if (!view.dom.querySelector(".toolbox-correction-ins")) throw new Error(`Les suggestions disparaissent après le défilement : ${top}, plage ${view.viewport.from}–${view.viewport.to}`);
 			for (let index = 0; index < visible.length; index++) {
 				const rect = visible[index].getBoundingClientRect();
 				if (Math.abs(rect.height - view.lineBlockAt(view.posAtDOM(visible[index])).height) > 2) throw new Error("Les mesures des paragraphes divergent après un lot de corrections");
@@ -73,10 +73,10 @@ export function checkAICorrections(): void {
 		const state = EditorState.create({ doc: multiline, extensions: [editorInfoField, finitionAIExtension(host)] });
 		Object.assign(state.field(editorInfoField), { file: { path: host.aiSourcePath } });
 		const parent = document.body.createDiv(), view = new EditorView({ parent, state });
-		const decoratedLines = () => Array.from(view.contentDOM.querySelectorAll(".cm-line.finition-ai-line"), line => view.state.doc.lineAt(view.posAtDOM(line)).number);
+		const decoratedLines = () => Array.from(view.contentDOM.querySelectorAll(".cm-line.toolbox-correction-text-line"), line => view.state.doc.lineAt(view.posAtDOM(line)).number);
 		try {
 			check(JSON.stringify(decoratedLines()) === JSON.stringify(expectedLines), "Les classes de hauteur ne ciblent pas les lignes contenant une correction");
-			view.dom.querySelector<HTMLElement>(".finition-ai-reject")!.click();
+			view.dom.querySelector<HTMLElement>(".toolbox-correction-reject")!.click();
 			check(decoratedLines().length === 0, "Une ligne conserve la hauteur des corrections après refus");
 			check(undo(view) && JSON.stringify(decoratedLines()) === JSON.stringify(expectedLines), "Annuler ne restaure pas les classes de hauteur des corrections");
 			check(view.state.doc.toString() === multiline, "Les classes de ligne modifient la note");
@@ -95,10 +95,10 @@ export function checkAICorrections(): void {
 			analyses.activate(file);
 			Object.assign(reused.state.field(editorInfoField), { file });
 			reused.dispatch({});
-			check(!reused.dom.querySelector("[data-finition-ai-group]"), "Le chargement transitoire affiche les corrections sur le mauvais texte");
+			check(!reused.dom.querySelector("[data-toolbox-correction-group]"), "Le chargement transitoire affiche les corrections sur le mauvais texte");
 			reused.dispatch({ changes: { from: 0, to: reused.state.doc.length, insert: text } });
 		}
-		check(saved.aiGroups.length === 1 && reused.dom.querySelector(".finition-ai-del")?.textContent === "fote" && reused.dom.querySelector(".finition-ai-ins")?.textContent === "faute", "Le retour dans la note ne réaffiche pas les corrections IA");
+		check(saved.aiGroups.length === 1 && reused.dom.querySelector(".toolbox-correction-del")?.textContent === "fote" && reused.dom.querySelector(".toolbox-correction-ins")?.textContent === "faute", "Le retour dans la note ne réaffiche pas les corrections IA");
 	} finally { reused.destroy(); parent.remove(); }
 	for (const [kind, end, insertion, applied] of [
 		["insertion", 3, "joli ", "Un joli inutile texte. Une fote."],
@@ -116,10 +116,10 @@ export function checkAICorrections(): void {
 		const view = new EditorView({ parent: document.body.createDiv(), state });
 		try {
 			check(view.state.doc.toString() === source, "L’affichage modifie le document");
-			const find = <T extends HTMLElement>(cls: string) => view.dom.querySelector<T>(`.${cls}[data-finition-ai-group="0"]`);
-			const reject = find<HTMLButtonElement>("finition-ai-reject");
-			const green = find<HTMLElement>("finition-ai-ins"), red = find<HTMLElement>("finition-ai-del");
-			check(!!reject && view.dom.querySelectorAll('button[data-finition-ai-group="0"]').length === 1 && !view.dom.querySelector(".finition-ai-accept"), "Seule la poubelle doit accompagner la suggestion");
+			const find = <T extends HTMLElement>(cls: string) => view.dom.querySelector<T>(`.${cls}[data-toolbox-correction-group="0"]`);
+			const reject = find<HTMLButtonElement>("toolbox-correction-reject");
+			const green = find<HTMLElement>("toolbox-correction-ins"), red = find<HTMLElement>("toolbox-correction-del");
+			check(!!reject && view.dom.querySelectorAll('button[data-toolbox-correction-group="0"]').length === 1 && !view.dom.querySelector(".finition-ai-accept"), "Seule la poubelle doit accompagner la suggestion");
 			check(reject!.tagName === "BUTTON" && reject!.getAttribute("aria-label") === "Refuser la correction" && reject!.dataset.icon === "trash-2", "Le refus n’a pas de poubelle accessible");
 			check((green ?? red)!.compareDocumentPosition(reject!) & Node.DOCUMENT_POSITION_FOLLOWING, "La poubelle doit suivre le passage concerné");
 			const control = action === "reject" ? reject! : action.endsWith("red") ? red! : green!;
@@ -135,10 +135,10 @@ export function checkAICorrections(): void {
 			} else control.click();
 			const expected = action === "reject" ? source : applied;
 			check(view.state.doc.toString() === expected, `Mauvaise action ${action} pour ${kind}`);
-			check(host.aiGroups.length === 1 && !view.dom.querySelector('[data-finition-ai-group="0"]'), "La correction traitée reste affichée");
-			view.dom.querySelector<HTMLElement>('.finition-ai-ins[data-finition-ai-group="1"]')!.click();
+			check(host.aiGroups.length === 1 && !view.dom.querySelector('[data-toolbox-correction-group="0"]'), "La correction traitée reste affichée");
+			view.dom.querySelector<HTMLElement>('.toolbox-correction-ins[data-toolbox-correction-group="1"]')!.click();
 			check(view.state.doc.toString() === expected.replace("fote", "faute"), "Les corrections suivantes perdent leur position");
-			check(host.aiGroups.length === 0 && !view.dom.querySelector("[data-finition-ai-group]"), "Une suggestion validée reste affichée");
+			check(host.aiGroups.length === 0 && !view.dom.querySelector("[data-toolbox-correction-group]"), "Une suggestion validée reste affichée");
 		} finally { view.destroy(); }
 	}
 	const host = { aiSourcePath: "source.md", aiGroups: [
@@ -150,9 +150,9 @@ export function checkAICorrections(): void {
 	const view = new EditorView({ parent: document.body.createDiv(), state });
 	try {
 		view.dispatch({ changes: { from: 11, to: source.indexOf("fote"), insert: "" } });
-		check(view.dom.querySelectorAll(".finition-ai-reject").length === 2, "Deux corrections devenues adjacentes perdent leurs poubelles");
-		view.dom.querySelector<HTMLElement>('.finition-ai-ins[data-finition-ai-group="0"]')!.click();
-		view.dom.querySelector<HTMLElement>('.finition-ai-ins[data-finition-ai-group="1"]')!.click();
+		check(view.dom.querySelectorAll(".toolbox-correction-reject").length === 2, "Deux corrections devenues adjacentes perdent leurs poubelles");
+		view.dom.querySelector<HTMLElement>('.toolbox-correction-ins[data-toolbox-correction-group="0"]')!.click();
+		view.dom.querySelector<HTMLElement>('.toolbox-correction-ins[data-toolbox-correction-group="1"]')!.click();
 		check(view.state.doc.toString() === "Un joli faute." && host.aiGroups.length === 0, "Les actions perdent leur position après rapprochement des corrections");
 	} finally { view.destroy(); }
 	for (const apply of [true, false]) {
@@ -163,10 +163,10 @@ export function checkAICorrections(): void {
 		Object.assign(state.field(editorInfoField), { file: { path: "source.md" } });
 		const view = new EditorView({ parent: document.body.createDiv(), state });
 		try {
-			for (const span of Array.from(view.dom.querySelectorAll(".finition-ai-del, .finition-ai-ins"))) check(!/\p{L}/u.test(span.textContent ?? ""), "Une correction de ponctuation recolore le mot voisin");
+			for (const span of Array.from(view.dom.querySelectorAll(".toolbox-correction-del, .toolbox-correction-ins"))) check(!/\p{L}/u.test(span.textContent ?? ""), "Une correction de ponctuation recolore le mot voisin");
 			for (const group of [...host.aiGroups]) {
-				const cls = apply ? group.insText ? "finition-ai-ins" : "finition-ai-del" : "finition-ai-reject";
-				view.dom.querySelector<HTMLElement>(`.${cls}[data-finition-ai-group="${group.id}"]`)!.click();
+				const cls = apply ? group.insText ? "toolbox-correction-ins" : "toolbox-correction-del" : "toolbox-correction-reject";
+				view.dom.querySelector<HTMLElement>(`.${cls}[data-toolbox-correction-group="${group.id}"]`)!.click();
 			}
 			check(view.state.doc.toString() === (apply ? cleanTypography(revised) : source), "La validation ou le refus de ponctuation modifie le texte voisin");
 		} finally { view.destroy(); }
@@ -183,8 +183,8 @@ export function checkAICorrections(): void {
 		try {
 			const originalGroups = JSON.stringify(groups);
 			for (const group of [...host.aiGroups]) {
-				const selector = !accept ? ".finition-ai-reject" : group.insText ? ".finition-ai-ins" : ".finition-ai-del";
-				const target = view.dom.querySelector<HTMLElement>(`${selector}[data-finition-ai-group="${group.id}"]`);
+				const selector = !accept ? ".toolbox-correction-reject" : group.insText ? ".toolbox-correction-ins" : ".toolbox-correction-del";
+				const target = view.dom.querySelector<HTMLElement>(`${selector}[data-toolbox-correction-group="${group.id}"]`);
 				check(target, "Une proposition de ponctuation n’a pas de contrôle de validation"); target!.click();
 			}
 			check(view.state.doc.toString() === (accept ? fixed : source) && host.aiGroups.length === 0, "La validation individuelle de la ponctuation altère le texte");

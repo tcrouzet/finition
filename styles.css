@@ -444,78 +444,17 @@ body.is-mobile .finition-synonyms-insert {
 	color: var(--text-muted);
 }
 
-.finition-ai-del {
-	text-decoration: line-through;
-	color: #c0392b;
-	cursor: pointer;
-}
-
-.finition-correction-margin {
-	position: absolute;
-	inset: 0;
-	overflow: hidden;
-	pointer-events: none;
-}
-
-.finition-correction-margin .finition-correction-line {
-	position: absolute;
-	border-left: 2px solid var(--color-red, #c0392b);
-}
-
-.markdown-source-view.mod-cm6.is-live-preview .cm-editor .cm-line.finition-ai-line {
-	height: auto;
-}
-
-.finition-ai-ins {
-	text-decoration: underline;
-	color: #1e8449;
-	cursor: pointer;
-	margin-left: 0.15em;
-}
-
-.finition-ai-busy .finition-ai-del, .finition-ai-busy .finition-ai-ins, .finition-ai-busy .finition-ai-reject {
+.finition-ai-busy .toolbox-correction-del, .finition-ai-busy .toolbox-correction-ins, .finition-ai-busy .toolbox-correction-reject {
 	cursor: wait;
 	pointer-events: none;
 }
 
-.finition-ai-reject, .finition-ai-preview-toggle {
-	display: inline-flex;
-	vertical-align: middle;
-	margin-left: 0.2em;
-	padding: 2px;
-	color: var(--text-muted);
-}
-
-.finition-correction-margin .finition-ai-preview-toggle {
-	position: absolute;
-	pointer-events: auto;
-	margin: 0;
-	width: 20px;
-	height: 24px;
-	min-height: 0;
-	min-width: 0;
-}
-
-.finition-ai-paragraph-preview {
-	max-width: min(42rem, calc(100vw - 2rem));
-	max-height: 50vh;
-	overflow: auto;
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	padding: 12px;
-	color: var(--text-normal);
-	background: var(--background-primary);
-	font-family: var(--font-text, inherit);
-	font-size: var(--font-text-size, inherit);
-	line-height: var(--line-height-normal, 1.5);
-}
-
-.finition-ai-del:focus-visible, .finition-ai-ins:focus-visible, .finition-ai-reject:focus-visible, .finition-ai-preview-toggle:focus-visible, .finition-loading-cancel:focus-visible {
+.finition-loading-cancel:focus-visible {
 	outline: 2px solid var(--interactive-accent);
 	outline-offset: 2px;
 }
 
-body.is-mobile .finition-ai-reject, body.is-mobile .finition-ai-preview-toggle, body.is-mobile .finition-loading-cancel {
+body.is-mobile .finition-loading-cancel {
 	min-width: 44px;
 	min-height: 44px;
 }

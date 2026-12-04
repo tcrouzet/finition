@@ -28,13 +28,13 @@ export async function checkAIPreview(): Promise<void> {
 	const source = "  Une fote.\n\nUne errer.\n\nTexte intact.\n";
 	const fixture = create(source, "Une faute.\n\nUne erreur.\n\nTexte intact.");
 	const { view, host, click } = fixture;
-	const eye = ".finition-ai-preview-toggle", tooltip = ".finition-ai-paragraph-preview";
+	const eye = ".toolbox-correction-preview-toggle", tooltip = ".toolbox-correction-paragraph-preview";
 	try {
 		await frame(); await frame();
-		check(host.aiGroups.length === 2 && view.dom.querySelectorAll(".finition-ai-reject").length === 2, "Les blancs de tête produisent une poubelle isolée");
+		check(host.aiGroups.length === 2 && view.dom.querySelectorAll(".toolbox-correction-reject").length === 2, "Les blancs de tête produisent une poubelle isolée");
 		check(view.dom.querySelectorAll(eye).length === 2, "Chaque paragraphe corrigé doit avoir un œil");
 		const button = view.dom.querySelector<HTMLElement>(eye)!, rect = button.getBoundingClientRect(), start = view.coordsAtPos(2)!;
-		check(!!button.closest(".finition-correction-margin") && !view.contentDOM.contains(button), "L’œil reste inséré dans le texte au lieu de la marge");
+		check(!!button.closest(".toolbox-correction-margin") && !view.contentDOM.contains(button), "L’œil reste inséré dans le texte au lieu de la marge");
 		check(rect.right <= start.left && Math.abs(rect.top - start.top) < 2 && getComputedStyle(button).pointerEvents === "auto" && !button.closest('[aria-hidden="true"]'), "L’œil n’est pas accessible dans la marge en haut du paragraphe");
 		const before = JSON.stringify(host.aiGroups), depth = undoDepth(view.state);
 		click(eye); await frame(); await frame();
@@ -48,11 +48,11 @@ export async function checkAIPreview(): Promise<void> {
 		view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
 		await frame();
 		check(!view.dom.querySelector(tooltip), "Échap ne ferme pas l’aperçu");
-		click('.finition-ai-reject[data-finition-ai-group="0"]'); await frame();
+		click('.toolbox-correction-reject[data-toolbox-correction-group="0"]'); await frame();
 		check(view.dom.querySelectorAll(eye).length === 1 && view.state.doc.toString() === source, "Refuser ne retire pas uniquement l’œil du paragraphe concerné");
 		click(eye); await frame(); await frame();
 		check(view.dom.querySelector(tooltip)?.textContent === "Une erreur.", "L’autre œil conserve un aperçu périmé");
-		click('.finition-ai-ins[data-finition-ai-group="1"]'); await frame();
+		click('.toolbox-correction-ins[data-toolbox-correction-group="1"]'); await frame();
 		check(view.state.doc.toString() === source.replace("errer", "erreur") && !view.dom.querySelector(eye) && !view.dom.querySelector(tooltip), "Accepter ne ferme pas l’aperçu et son œil");
 		check(undo(view), "Annuler la correction est impossible"); await frame(); await frame();
 		check(host.aiGroups.length === 1 && !!view.dom.querySelector(eye), "Annuler ne restaure pas l’œil et la suggestion");
@@ -76,14 +76,14 @@ export async function checkAIPreview(): Promise<void> {
 		const whitespace = create(text, revised);
 		try {
 			await frame();
-			const mark = whitespace.view.dom.querySelector<HTMLElement>(".finition-ai-del, .finition-ai-ins");
-			const trash = whitespace.view.dom.querySelector(".finition-ai-reject");
+			const mark = whitespace.view.dom.querySelector<HTMLElement>(".toolbox-correction-del, .toolbox-correction-ins");
+			const trash = whitespace.view.dom.querySelector(".toolbox-correction-reject");
 			check(mark?.textContent === expectedGlyph && trash?.closest(".cm-line") === mark.closest(".cm-line"), "La poubelle d’un blanc n’est pas associée à un signe visible");
 			if (expectedGlyph === "¶") check(mark!.closest(".cm-line")?.textContent?.startsWith("Avant."), "Le retour supprimé flotte en tête de paragraphe");
 			mark!.click();
 			check(whitespace.host.aiGroups.length === 0 && whitespace.view.state.doc.toString() === (expectedGlyph === "¶" ? revised : "25\u00a0tonnes."), "Le signe de blanc ne valide pas la correction réelle");
 			check(undo(whitespace.view) && whitespace.view.state.doc.toString() === text && whitespace.host.aiGroups.length === 1, "Annuler perd une correction de blanc");
-			whitespace.click(".finition-ai-reject");
+			whitespace.click(".toolbox-correction-reject");
 			check(whitespace.view.state.doc.toString() === text && whitespace.host.aiGroups.length === 0, "Refuser une correction de blanc modifie la note");
 		} finally { whitespace.destroy(); }
 	}

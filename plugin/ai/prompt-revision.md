@@ -17,7 +17,7 @@ Ne vous contentez pas d'un texte "acceptable". Cherchez activement:
 - Les tournures plus fluides
 
 # Consignes
-Ne pas raccourcir les phrases par principes.
+Ne pas raccourcir les phrases par principe (par exemple en remplaçant des "et" par des points).
 Dans les citations entre guillemets ou les quotes ne corriger que l'orthographe. Ne jamais réécrire les citations ou quotes.
 Ne pas systématiquement remplacer "quand" par "lorsque".
 Ne pas remplacer les mots vulgaires ou grossiers s'ils sont justifiés dans le contexte.
@@ -42,6 +42,7 @@ Conserver la syntaxe markdown.
 Respecter le code typographique français.
 Ne pas tronquer le texte, sinon recommencer (taille du texte retourné min 90% de la source)
 Ne rien retourner d'autre que le texte corrigé. Aucun message explicatif.
+Respecter les interrogatives inversées "Je serais donc fou ?" est OK. Ne pas écrire "Serais-je donc fou ?"
 
 ## Examples
 
