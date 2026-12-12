@@ -635,8 +635,13 @@ async function main() {
 				if (element.dataset.toolboxCorrectionAction === "accept") greenMarkers.set(Number(element.dataset.toolboxCorrectionGroup), element);
 			}
 		});
-		assert.equal(removed, host.aiGroups.map(group => group.delText).join(""), "La séquence n’est pas barrée en entier");
-		assert.equal(inserted, host.aiGroups.map(group => group.insText ?? "").join(""), "Le widget altère le remplacement ou son insécable");
+		const expectedVisible = host.aiGroups.map(group => {
+			if (source === sequence) return { delText: source, insText: accepted };
+			if (source.endsWith("Une fote.") && group.delText === "fote") return { delText: "Une fote.", insText: "Une faute." };
+			return group;
+		});
+		assert.equal(removed, expectedVisible.map(group => group.delText).join(""), "La séquence n’est pas barrée en entier");
+		assert.equal(inserted, expectedVisible.map(group => group.insText ?? "").join(""), "Le widget altère le remplacement ou son insécable");
 		const controls = buttons.slice(buttonsBefore).filter(button => button.dataset.toolboxCorrectionGroup !== undefined);
 		const rejects = controls.filter(button => button.className.includes("toolbox-correction-reject"));
 		assert.equal(rejects.length, host.aiGroups.length, "Chaque correction doit proposer une poubelle pour la refuser");

@@ -119,6 +119,21 @@ export async function checkNoteReset(): Promise<void> {
 	const deleted = beforeDeletion.state.update({ changes: { from: 4, to: 9 } });
 	removed.forView({ state: deleted.state } as EditorView, { docChanged: true, startState: deleted.startState, changes: deleted.changes } as ViewUpdate);
 	assert.equal(deletion.aiGroups.length, 0, "Un passage supprimé garde une suggestion invisible et un œil sans correction");
+	const source = view(secondFile, "Une faute. Une fote.");
+	const cutAnalysis = removed.activate(secondFile);
+	cutAnalysis.aiSourcePath = secondFile.path;
+	cutAnalysis.aiGroups = [
+		{ id: 2, delFrom: 4, delTo: 4, delText: "", insText: "grosse " },
+		{ id: 3, delFrom: 8, delTo: 8, delText: "", insText: "," },
+		{ id: 4, delFrom: 15, delTo: 19, delText: "fote", insText: "faute" },
+	];
+	removed.forView(source);
+	const cut = source.state.update({ changes: { from: 0, to: 11 } });
+	Object.assign(source, { state: cut.state });
+	removed.forView(source, { docChanged: true, startState: cut.startState, changes: cut.changes } as ViewUpdate);
+	assert.deepEqual(JSON.parse(JSON.stringify(cutAnalysis.aiGroups)), [
+		{ id: 4, delFrom: 4, delTo: 8, delText: "fote", insText: "faute" },
+	], "Couper un passage doit conserver et recaler les corrections suivantes");
 	const renderings = new NoteAnalyses();
 	const firstRendering = renderings.activate(firstFile);
 	firstRendering.mode = "hinges";

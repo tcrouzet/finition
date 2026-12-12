@@ -98,7 +98,7 @@ export function checkAICorrections(): void {
 			check(!reused.dom.querySelector("[data-toolbox-correction-group]"), "Le chargement transitoire affiche les corrections sur le mauvais texte");
 			reused.dispatch({ changes: { from: 0, to: reused.state.doc.length, insert: text } });
 		}
-		check(saved.aiGroups.length === 1 && reused.dom.querySelector(".toolbox-correction-del")?.textContent === "fote" && reused.dom.querySelector(".toolbox-correction-ins")?.textContent === "faute", "Le retour dans la note ne réaffiche pas les corrections IA");
+		check(saved.aiGroups.length === 1 && reused.dom.querySelector(".toolbox-correction-del")?.textContent === "Une fote." && reused.dom.querySelector(".toolbox-correction-ins")?.textContent === "Une faute.", "Le retour dans la note ne réaffiche pas les corrections IA");
 	} finally { reused.destroy(); parent.remove(); }
 	for (const [kind, end, insertion, applied] of [
 		["insertion", 3, "joli ", "Un joli inutile texte. Une fote."],
@@ -150,9 +150,8 @@ export function checkAICorrections(): void {
 	const view = new EditorView({ parent: document.body.createDiv(), state });
 	try {
 		view.dispatch({ changes: { from: 11, to: source.indexOf("fote"), insert: "" } });
-		check(view.dom.querySelectorAll(".toolbox-correction-reject").length === 2, "Deux corrections devenues adjacentes perdent leurs poubelles");
+		check(view.dom.querySelectorAll(".toolbox-correction-reject").length === 1, "Après rapprochement, la phrase réécrite doit présenter une seule décision");
 		view.dom.querySelector<HTMLElement>('.toolbox-correction-ins[data-toolbox-correction-group="0"]')!.click();
-		view.dom.querySelector<HTMLElement>('.toolbox-correction-ins[data-toolbox-correction-group="1"]')!.click();
 		check(view.state.doc.toString() === "Un joli faute." && host.aiGroups.length === 0, "Les actions perdent leur position après rapprochement des corrections");
 	} finally { view.destroy(); }
 	for (const apply of [true, false]) {

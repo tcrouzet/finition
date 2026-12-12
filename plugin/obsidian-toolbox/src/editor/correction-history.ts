@@ -2,7 +2,7 @@ import { StateEffect, Transaction, type Text } from "@codemirror/state";
 import { history, invertedEffects, isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { CorrectionGroup, CorrectionHost } from "./corrections";
-import { applyCorrectionResolution, correctionChange, type CorrectionResolution } from "../text/corrections";
+import { applyCorrectionResolution, type CorrectionResolution } from "../text/corrections";
 
 export { mapCorrections } from "../text/corrections";
 
@@ -27,12 +27,14 @@ export const correctionHistory = [
 		? [resolution.of({ ...effect.value, restore: !effect.value.restore })] : [])),
 ];
 
-export function resolveCorrection(view: EditorView, host: CorrectionHost, group: CorrectionGroup, accept: boolean): void {
+export function resolveCorrection(view: EditorView, host: CorrectionHost, decision: CorrectionGroup | CorrectionGroup[], accept: boolean): void {
+	const groups = Array.isArray(decision) ? decision : [decision];
+	if (!groups.length) return;
 	// L’historique natif mémorise la sélection avant la décision.
-	view.dispatch({ selection: { anchor: group.delFrom }, annotations: Transaction.addToHistory.of(false) });
+	view.dispatch({ selection: { anchor: groups[0].delFrom }, annotations: Transaction.addToHistory.of(false) });
 	view.dispatch({
-		changes: correctionChange(group, accept),
-		effects: resolution.of({ host, epoch: epoch(host), group: { ...group }, from: group.delFrom, restore: false }),
+		changes: accept ? groups.map(group => ({ from: group.delFrom, to: group.delTo, insert: group.insText ?? "" })) : undefined,
+		effects: groups.map(group => resolution.of({ host, epoch: epoch(host), group: { ...group }, from: group.delFrom, restore: false })),
 		annotations: [isolateHistory.of("full"), Transaction.userEvent.of("input.toolbox-correction")],
 	});
 }

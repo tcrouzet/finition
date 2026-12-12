@@ -1,9 +1,10 @@
 import { Decoration, DecorationSet, EditorView, ViewPlugin, ViewUpdate, WidgetType } from "@codemirror/view";
-import { RangeSetBuilder, type Range, type Text } from "@codemirror/state";
+import type { Range, Text } from "@codemirror/state";
 import { editorInfoField, setIcon } from "obsidian";
 import { applyCorrectionHistory, correctionHistory, mapCorrections, resolveCorrection } from "./correction-history";
 import { closeParagraphPreview, paragraphPreview } from "./paragraph-preview";
 import { whitespaceDisplay } from "./whitespace-display";
+import { reviewSequences, type ReviewGroup } from "./review-sequences";
 import { correctionTheme } from "./correction-theme";
 import type { CorrectionGroup } from "../text/corrections";
 
@@ -21,14 +22,20 @@ class CorrectionWidget extends WidgetType {
 	constructor(
 		private readonly text: string,
 		private readonly groupId: number,
-		private readonly kind: "insert" | "delete" | "reject" = "insert"
+		private readonly kind: "insert" | "delete" | "reject" | "undo" = "insert"
 	) {
 		super();
 	}
 
-	get lineBreaks(): number { return this.kind === "reject" ? 0 : this.text.split("\n").length - 1; }
+	get lineBreaks(): number { return this.kind === "reject" || this.kind === "undo" ? 0 : this.text.split("\n").length - 1; }
 
 	toDOM(): HTMLElement {
+		if (this.kind === "undo") {
+			const button = createEl("button", { cls: "clickable-icon toolbox-correction-reject", attr: { type: "button", title: this.text, "aria-label": this.text } });
+			button.dataset.toolboxAppliedUndo = String(this.groupId);
+			setIcon(button, "undo-2");
+			return button;
+		}
 		const label = this.kind === "reject" ? "Refuser la correction" : "Accepter la correction";
 		const span = this.kind === "reject" ? createEl("button", { cls: "clickable-icon toolbox-correction-reject", attr: { type: "button", "aria-label": label } }) : createSpan({ attr: { role: "button", tabindex: "0", "aria-label": label } });
 		if (this.kind === "reject") setIcon(span, "trash-2");
@@ -45,38 +52,32 @@ class CorrectionWidget extends WidgetType {
 }
 
 function buildAIDecorations(groups: CorrectionGroup[], document: Text): DecorationSet {
-	const builder = new RangeSetBuilder<Decoration>();
-	const whitespace: Range<Decoration>[] = [];
-	const sorted = [...groups].sort((a, b) => a.delFrom - b.delFrom || a.delTo - b.delTo);
-	for (const g of sorted) {
+	const marks: Range<Decoration>[] = [];
+	for (const g of groups) {
 		const display = whitespaceDisplay(document, g);
 		if (display) {
-			if (display.removed) whitespace.push(Decoration.widget({ widget: new CorrectionWidget(display.removed, g.id, "delete"), side: 4 }).range(display.anchor));
-			if (display.added) whitespace.push(Decoration.widget({ widget: new CorrectionWidget(display.added, g.id), side: 5 }).range(display.anchor));
-			whitespace.push(Decoration.widget({ widget: new CorrectionWidget("", g.id, "reject"), side: 6 }).range(display.anchor));
+			if (display.removed) marks.push(Decoration.widget({ widget: new CorrectionWidget(display.removed, g.id, "delete"), side: 4 }).range(display.anchor));
+			if (display.added) marks.push(Decoration.widget({ widget: new CorrectionWidget(display.added, g.id), side: 5 }).range(display.anchor));
+			marks.push(Decoration.widget({ widget: new CorrectionWidget("", g.id, "reject"), side: 6 }).range(display.anchor));
 			continue;
 		}
 		if (g.delFrom < g.delTo) {
-			builder.add(
-				g.delFrom,
-				g.delTo,
-				Decoration.mark({
-					class: "toolbox-correction-del",
-					attributes: {
-						"data-toolbox-correction-group": String(g.id),
-						"data-toolbox-correction-action": "accept",
-						title: "Cliquer pour appliquer la correction",
-						role: "button", tabindex: "0", "aria-label": "Accepter la correction",
-					},
-				})
-			);
+			marks.push(Decoration.mark({
+				class: "toolbox-correction-del",
+				attributes: {
+					"data-toolbox-correction-group": String(g.id),
+					"data-toolbox-correction-action": "accept",
+					title: "Cliquer pour appliquer la correction",
+					role: "button", tabindex: "0", "aria-label": "Accepter la correction",
+				},
+			}).range(g.delFrom, g.delTo));
 		}
-		if (g.insText) builder.add(g.delTo, g.delTo, Decoration.widget({ widget: new CorrectionWidget(g.insText, g.id), side: 1 }));
+		if (g.insText) marks.push(Decoration.widget({ widget: new CorrectionWidget(g.insText, g.id), side: 1 }).range(g.delTo));
 		if (g.insText || g.delFrom < g.delTo) {
-			builder.add(g.delTo, g.delTo, Decoration.widget({ widget: new CorrectionWidget("", g.id, "reject"), side: 2 }));
+			marks.push(Decoration.widget({ widget: new CorrectionWidget("", g.id, "reject"), side: 2 }).range(g.delTo));
 		}
 	}
-	const decorations = builder.finish().update({ add: whitespace, sort: true });
+	const decorations = Decoration.set(marks, true);
 	const lines = new Set<number>();
 	decorations.between(0, document.length, (from, to) => {
 		const lastLine = document.lineAt(to).number;
@@ -85,11 +86,23 @@ function buildAIDecorations(groups: CorrectionGroup[], document: Text): Decorati
 	return decorations.update({ add: Array.from(lines, from => Decoration.line({ class: "toolbox-correction-text-line" }).range(from)), sort: true });
 }
 
-export function correctionExtension(host: CorrectionHost) {
+// Applied groups describe the inverse change against the text currently saved in the note.
+export function correctionExtension(host: CorrectionHost, appliedUndoLabel?: string) {
+	const decorations = (groups: CorrectionGroup[], document: Text): DecorationSet => {
+		if (!appliedUndoLabel) return buildAIDecorations(groups, document);
+		const marks: Range<Decoration>[] = [];
+		for (const group of groups) {
+			if (group.delFrom < group.delTo) marks.push(Decoration.mark({ class: "toolbox-correction-applied" }).range(group.delFrom, group.delTo));
+			const label = group.insText ? appliedUndoLabel + " · " + group.insText : appliedUndoLabel;
+			marks.push(Decoration.widget({ widget: new CorrectionWidget(label, group.id, "undo"), side: 1 }).range(group.delTo));
+		}
+		return Decoration.set(marks, true);
+	};
 	return ViewPlugin.fromClass(
 		class {
 			private host: CorrectionHost;
 			decorations: DecorationSet;
+			private visibleGroups: ReviewGroup[] = [];
 			private lastVersion: number;
 			private sourceView: boolean;
 			private readonly handleClick: (event: Event) => void;
@@ -101,22 +114,23 @@ export function correctionExtension(host: CorrectionHost) {
 				this.host = host.getState?.(view) ?? host;
 				this.lastVersion = this.host.version;
 				this.sourceView = this.isSourceView();
-				this.decorations = this.sourceView ? buildAIDecorations(this.host.groups, view.state.doc) : Decoration.none;
+				this.decorations = this.sourceView ? this.render() : Decoration.none;
 
 				this.handleClick = (event: Event) => {
 					if (!this.isSourceView() || this.view.state.readOnly) return;
 					const target = event.target as HTMLElement | null;
-					const marker = target?.closest<HTMLElement>("[data-toolbox-correction-group]");
+					const marker = target?.closest<HTMLElement>(appliedUndoLabel ? "[data-toolbox-applied-undo]" : "[data-toolbox-correction-group]");
 					if (!marker) return;
-					const id = Number(marker.dataset.toolboxCorrectionGroup);
+					const id = Number(appliedUndoLabel ? marker.dataset.toolboxAppliedUndo : marker.dataset.toolboxCorrectionGroup);
 					const action = marker.dataset.toolboxCorrectionAction;
-					const group = this.host.groups.find((g) => g.id === id);
-					if (!group) return;
-					resolveCorrection(this.view, this.host, group, action === "accept");
+					const group = this.visibleGroups.find((g) => g.id === id);
+					if (!group || appliedUndoLabel && this.view.state.doc.sliceString(group.delFrom, group.delTo) !== group.delText) return;
+					resolveCorrection(this.view, this.host, group.members ?? group, Boolean(appliedUndoLabel) || action === "accept");
 					this.view.focus();
 					event.preventDefault();
 				};
 				this.handleKeyDown = event => {
+					if (appliedUndoLabel) return;
 					if (event.key === "Escape" && closeParagraphPreview(this.view)) { event.preventDefault(); event.stopPropagation(); return; }
 					if (event.key !== "Enter" && event.key !== " ") return;
 					if (!(event.target as HTMLElement | null)?.closest(".toolbox-correction-del, .toolbox-correction-ins")) return;
@@ -137,9 +151,15 @@ export function correctionExtension(host: CorrectionHost) {
 				return this.host.sourcePath !== null && this.view.state.field(editorInfoField, false)?.file?.path === this.host.sourcePath;
 			}
 
+			private render(): DecorationSet {
+				const doc = this.view.state.doc;
+				this.visibleGroups = appliedUndoLabel || !this.host.groups.length ? this.host.groups : reviewSequences(doc.toString(), this.host.groups);
+				return decorations(this.visibleGroups, doc);
+			}
+
 			private publishHighlights(): void {
 				host.onHighlights?.(this.view, this.sourceView
-					? this.host.groups.map(group => ({ from: group.delFrom, to: group.delTo })) : []);
+					? this.visibleGroups.map(group => ({ from: group.delFrom, to: group.delTo })) : []);
 			}
 
 			update(update: ViewUpdate): void {
@@ -148,6 +168,7 @@ export function correctionExtension(host: CorrectionHost) {
 				this.host = host.getState?.(this.view, update) ?? host;
 				this.sourceView = this.isSourceView();
 				if (!this.sourceView) {
+					this.visibleGroups = [];
 					this.decorations = Decoration.none;
 					this.lastVersion = -1;
 					this.publishHighlights();
@@ -162,7 +183,7 @@ export function correctionExtension(host: CorrectionHost) {
 				applyCorrectionHistory(this.host, update.transactions ?? [], this.view.state.doc);
 				if (update.docChanged || previousHost !== this.host || this.lastVersion !== this.host.version) {
 					this.lastVersion = this.host.version;
-					this.decorations = buildAIDecorations(this.host.groups, this.view.state.doc);
+					this.decorations = this.render();
 				}
 				this.publishHighlights();
 			}

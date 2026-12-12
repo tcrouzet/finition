@@ -15,9 +15,26 @@ export interface CorrectionDocument {
 	sliceString(from: number, to: number): string;
 }
 
-export function mapCorrections<T extends DiffGroup>(groups: T[], changes: { mapPos(position: number, association: number): number }): T[] {
-	return groups.map(group => ({ ...group, delFrom: changes.mapPos(group.delFrom, 1), delTo: changes.mapPos(group.delTo, -1) }))
-		.filter(group => group.delFrom < group.delTo || group.delFrom === group.delTo && Boolean(group.insText));
+interface CorrectionChanges {
+	mapPos(position: number, association: number): number;
+	iterChangedRanges?(visit: (from: number, to: number) => void): void;
+}
+
+export function mapCorrections<T extends DiffGroup>(groups: T[], changes: CorrectionChanges): T[] {
+	if (!groups.length) return groups;
+	const edited: Array<[number, number]> = [];
+	changes.iterChangedRanges?.((from, to) => edited.push([from, to]));
+	const remaining: T[] = [];
+	for (const group of groups) {
+		if (edited.some(([from, to]) => from < group.delTo && to > group.delFrom)) continue;
+		const delFrom = changes.mapPos(group.delFrom, 1);
+		const insertion = group.delFrom === group.delTo;
+		const delTo = insertion ? delFrom : changes.mapPos(group.delTo, -1);
+		if (insertion ? group.insText : delTo - delFrom === group.delTo - group.delFrom) {
+			remaining.push({ ...group, delFrom, delTo });
+		}
+	}
+	return remaining;
 }
 
 export function correctionChange(group: DiffGroup, accept: boolean): { from: number; to: number; insert: string } | undefined {

@@ -1,6 +1,7 @@
 import { EditorView } from "@codemirror/view";
 
 export const correctionTheme = EditorView.baseTheme({
+	".toolbox-correction-applied": { backgroundColor: "color-mix(in srgb, var(--color-yellow) 45%, transparent)" },
 	".toolbox-correction-del": {
 		textDecoration: "line-through", color: "#c0392b", cursor: "pointer",
 	},
