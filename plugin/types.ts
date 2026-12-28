@@ -174,6 +174,7 @@ export interface FinitionSettings {
 	codexPath: string;
 	codexEffort: string;
 	claudeCodeModel: string;
+	claudeCodeEffort: string;
 	claudeCodePath: string;
 	localAIServer: string;
 	localAIModel: string;
@@ -289,6 +290,7 @@ export const DEFAULT_SETTINGS: FinitionSettings = {
 	codexPath: "",
 	codexEffort: "low",
 	claudeCodeModel: "",
+	claudeCodeEffort: "low",
 	claudeCodePath: "",
 	localAIServer: "",
 	localAIModel: "",

@@ -510,12 +510,14 @@ async function main() {
 	plugin.settings.codexModel = " codex-choisi ";
 	plugin.settings.codexPath = " /opt/codex ";
 	plugin.settings.codexEffort = " medium ";
+	plugin.settings.claudeCodeEffort = "--invalide";
 	await plugin.saveData(plugin.settings);
 	await plugin.loadSettings();
 	assert.equal(plugin.settings.singleNoteOpen, true, "Une seule note ouverte doit être conservé au rechargement");
 	assert.equal(plugin.settings.codexModel, "codex-choisi", "Le modèle Codex choisi doit être conservé et normalisé au rechargement");
 	assert.equal(plugin.settings.codexPath, "/opt/codex", "Le chemin Codex doit être conservé et normalisé au rechargement");
 	assert.equal(plugin.settings.codexEffort, "medium", "L’effort Codex doit être conservé et normalisé au rechargement");
+	assert.equal(plugin.settings.claudeCodeEffort, "low", "Un effort Claude Code invalide doit revenir au réglage par défaut");
 	assert.equal(plugin.settings.showLeftSidebarToggle, false, "Le choix de masquer le bouton doit être conservé");
 	assert.equal(plugin.settings.copuleColorIndex, 14, "Une nouvelle installation n’attribue pas la couleur 14 aux copules");
 	const colorPlugin = new api.FinitionPlugin();
@@ -738,12 +740,17 @@ async function main() {
 	let punctuationNote = "– Bonjour! Oui? Il dit: «bonjour»; 40 Mo. Il avance — doucement —. Il recule — lentement — puis repart.";
 	const expectedPunctuationNote = "—\u00a0Bonjour\u00a0! Oui\u00a0? Il dit\u00a0: «\u00a0bonjour\u00a0»\u00a0; 40\u00a0Mo. Il avance –\u00a0doucement. Il recule –\u00a0lentement\u00a0– puis repart.";
 	const punctuationCursor = { line: 0, ch: 5 };
-	let punctuationSelections = [{ anchor: { line: 0, ch: 12 }, head: punctuationCursor }];
+	let punctuationSelections = [{ anchor: punctuationCursor, head: punctuationCursor }];
 	let punctuationScroll = { top: 480, left: 12 };
 	const punctuationRevealed: number[] = [], punctuationScrolled: number[] = [];
 	const punctuationView = Object.assign(new MarkdownView(), { file: { path: "ponctuation.md" }, editor: {
 		getValue: () => punctuationNote, setValue: (value: string) => { punctuationNote = value; punctuationSelections = []; punctuationScroll = { top: 0, left: 0 }; },
-		getCursor: () => punctuationCursor, offsetToPos: (ch: number) => ({ line: 0, ch }), setCursor: (position: { ch: number }) => punctuationRevealed.push(position.ch),
+		somethingSelected: () => punctuationSelections[0].anchor.ch !== punctuationSelections[0].head.ch, posToOffset: (position: { ch: number }) => position.ch,
+		getCursor: (side: "from" | "to" | "head" = "head") => {
+			const { anchor, head } = punctuationSelections[0];
+			return side === "head" ? head : (side === "from") === (anchor.ch < head.ch) ? anchor : head;
+		},
+		offsetToPos: (ch: number) => ({ line: 0, ch }), setCursor: (position: { ch: number }) => punctuationRevealed.push(position.ch),
 		scrollIntoView: (range: { from: { ch: number } }, center: boolean) => { assert.equal(center, true); punctuationScrolled.push(range.from.ch); },
 		listSelections: () => punctuationSelections, setSelections: (value: typeof punctuationSelections) => { punctuationSelections = value; },
 		getScrollInfo: () => punctuationScroll, scrollTo: (left: number, top: number) => { punctuationScroll = { left, top }; },
@@ -755,7 +762,7 @@ async function main() {
 	await punctuationAction();
 	assert.equal(punctuationNote, expectedPunctuationNote, "Le menu du plugin compilé n’insère pas les vrais caractères U+00A0");
 	assert.equal(notices.at(-1), "Ponctuation : corrections appliquées.");
-	assert.deepEqual(punctuationSelections, [{ anchor: { line: 0, ch: 12 }, head: punctuationCursor }], "Ponctuations perd la sélection inversée");
+	assert.deepEqual(punctuationSelections, [{ anchor: punctuationCursor, head: punctuationCursor }], "Ponctuations perd le curseur");
 	assert.deepEqual(punctuationScroll, { top: 480, left: 12 }, "Ponctuations perd le défilement");
 	assert.equal(punctuationRevealed.length, 0, "La ponctuation automatique cherche une suggestion à valider");
 	await punctuationAction();
@@ -778,11 +785,27 @@ async function main() {
 	assert.equal(punctuationPlugin.aiGroups.length, 0, "Un second clic ne retire pas les propositions de ponctuation");
 	assert.equal(punctuationNote, originalPunctuation, "Retirer les propositions applique la ponctuation");
 	punctuationNote = "Avant! Ici!";
-	Object.assign(punctuationView.editor, { cm: { state: api.EditorState.create({ doc: punctuationNote, selection: { anchor: punctuationNote.length, head: punctuationNote.indexOf("Ici") } }) } });
+	const selectPunctuation = (anchor: number, head: number) => { punctuationSelections = [{ anchor: { line: 0, ch: anchor }, head: { line: 0, ch: head } }]; };
+	selectPunctuation(punctuationNote.length, punctuationNote.indexOf("Ici"));
 	await punctuationAction();
 	assert.equal(punctuationRevealed.at(-1), punctuationNote.lastIndexOf("!"), "Ponctuation doit atteindre la première correction dans la sélection");
-	Object.assign(punctuationView.editor, { cm: undefined });
+	assert.equal(apply(punctuationNote, punctuationPlugin.aiGroups), "Avant! Ici\u00a0!", "Ponctuations propose des corrections hors de la sélection");
 	await punctuationAction();
+	Object.assign(punctuationPlugin.settings, { apostrophesAutoApply: true, punctuationAutoApply: true });
+	for (const [note, target, expected] of [
+		["L'un! L'autre? L'un!", "L'autre?", "L'un! L’autre\u00a0? L'un!"],
+		["Il avance — doucement — et part!", "— doucement —", "Il avance –\u00a0doucement\u00a0– et part!"],
+		["```\nl'un!\n```\nL'un!", "l'un!", "```\nl'un!\n```\nL'un!"],
+	]) for (const backwards of [false, true]) {
+		punctuationNote = note;
+		const from = note.indexOf(target), to = from + target.length;
+		selectPunctuation(backwards ? to : from, backwards ? from : to);
+		await punctuationAction();
+		assert.equal(punctuationNote, expected, "Ponctuations dépasse la sélection ou perd son contexte");
+		const end = to + expected.length - note.length;
+		assert.deepEqual(JSON.parse(JSON.stringify(punctuationSelections)), [{ anchor: { line: 0, ch: backwards ? end : from }, head: { line: 0, ch: backwards ? from : end } }], "Ponctuations perd la sélection ou son sens");
+	}
+	selectPunctuation(0, 0);
 	for (const debugMode of [false, true]) for (const apostrophes of [false, true]) for (const punctuation of [false, true]) {
 		punctuationPlugin.aiGroups = [];
 		Object.assign(punctuationPlugin.settings, { debugMode, apostrophesAutoApply: apostrophes, punctuationAutoApply: punctuation });

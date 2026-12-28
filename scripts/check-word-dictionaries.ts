@@ -2,11 +2,11 @@ import { EditorView } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import { MarkdownView, type App, type EditorPosition } from "obsidian";
 import type FinitionPlugin from "../main";
-import { dictionaryKinds, dictionaryLabels, parseWordDictionary, publicDictionaryKinds, type DictionaryKind } from "../plugin/dictionaries";
+import { dictionaryCommands, dictionaryKinds, dictionaryLabels, parseWordDictionary, type DictionaryKind } from "../plugin/dictionaries";
 import { FinitionSettingTab } from "../plugin/settings-tab";
 import { resourceFixture } from "./check-linguistic-resources";
 
-export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMenu: () => Array<{ title: string; disabled: boolean; click: () => Promise<void> }>, notices: string[], modals: Array<{ close: () => void }>, setHandler: (handler: (request: { url: string }) => Promise<{ status: number; arrayBuffer: ArrayBuffer }>) => void): Promise<void> {
+export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMenu: () => Array<{ title: string; titleNode?: DocumentFragment; disabled: boolean; click: () => Promise<void> }>, notices: string[], modals: Array<{ close: () => void }>, setHandler: (handler: (request: { url: string }) => Promise<{ status: number; arrayBuffer: ArrayBuffer }>) => void): Promise<void> {
 	const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
 	const fixture = await resourceFixture(false);
 	const view = new EditorView({ parent: document.body.createDiv(), state: EditorState.create({ doc: "Un chat.", selection: { anchor: 3, head: 7 } }) });
@@ -24,7 +24,9 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 	await plugin.loadLinguisticResources();
 	const store = plugin.wordDictionaries!;
 	const menu = () => { (plugin as unknown as { showModeMenu: (event: MouseEvent) => void }).showModeMenu(new MouseEvent("click")); return getMenu(); };
-	check(dictionaryKinds.every(kind => menu().find(item => item.title === dictionaryLabels[kind])?.disabled), "Un dictionnaire absent est actif dans le menu");
+	const missing = (title: string) => { const item = menu().find(item => item.title === title); check(item, `Entrée absente du menu : ${title}`); return Boolean(item!.titleNode?.querySelector(".finition-resource-required")); };
+	check(dictionaryCommands.every(kind => missing(dictionaryLabels[kind])), "Un dictionnaire absent est actif dans le menu");
+	check(!menu().some(item => item.title === dictionaryLabels["champ-lexical"]), "Le champ lexical ne doit pas apparaître dans le menu");
 	const dictionary = (kind: DictionaryKind) => ({ format: "finition-dictionnaire", version: 1, language: "fr", kind, name: "Personnel", description: "<b>Lexique</b>", documentation: "https://example.org/doc", entries: {
 		chat: kind === "definitions" ? [{ label: "Animal", text: "Un <b>félin</b>.", examples: ["Le chat dort."] }] : kind === "antonymes" ? [{ label: "Opposés", words: ["chien"] }] : kind === "champ-lexical" ? [{ words: ["voisin", "<b>lié</b>"] }] : kind === "citations" ? [{ text: "Le chat dort." }] : [{ text: "Sa" }],
 		...(kind === "rimes" ? { rat: [{ text: "ra" }], achat: [{ text: "aSa" }], chien: [{ text: "Siâ" }], carte: [{ text: "kart" }], verte: [{ text: "vÈrt" }], tarte: [{ text: "tart" }] } : {}),
@@ -70,9 +72,12 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 	await plugin.loadLinguisticResources();
 	check((await store.lookup("definitions", "chat")).rows[0].text === "Un <b>félin</b>." && !(await store.lookup("definitions", "constructor")).rows.length, "La copie dépend de la source ou lit le prototype");
 	for (const kind of dictionaryKinds) {
-		const item = menu().find(item => item.title === dictionaryLabels[kind])!;
-		check(!item.disabled, "Dictionnaire installé encore grisé");
-		await item.click();
+		if (kind === "champ-lexical") await plugin.runWordDictionary(kind);
+		else {
+			const item = menu().find(item => item.title === dictionaryLabels[kind])!;
+			check(!item.disabled && !missing(dictionaryLabels[kind]), "Dictionnaire installé encore grisé");
+			await item.click();
+		}
 		if (kind !== "antonymes" && kind !== "rimes") {
 			check(document.querySelector(".finition-word-information") && !document.querySelector(".finition-word-information b") && !document.querySelector(".finition-word-information .finition-synonym-replace"), "Information de dictionnaire interprétée ou remplaçable");
 			if (kind === "champ-lexical") check(document.querySelector(".finition-word-information")?.textContent?.includes("voisin, <b>lié</b>"), "Les mots associés ne sont pas affichés");
@@ -89,7 +94,7 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 		view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Un chat." }, selection: { anchor: 3, head: 7 } });
 	}
 	view.dispatch({ selection: { anchor: 3, head: 3 } });
-	check(!menu().find(item => item.title === "Définitions")?.disabled, "Absence de sélection grise un dictionnaire installé");
+	check(!missing("Définitions"), "Absence de sélection grise un dictionnaire installé");
 	await plugin.runWordDictionary("definitions");
 	check(notices.at(-1) === "Définitions : sélectionne un seul mot.", "Sélection vide sans message explicite");
 	const before = JSON.stringify(plugin.settings.wordDictionaries), paths = JSON.stringify(plugin.settings.wordDictionaryPaths);
@@ -120,7 +125,8 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 	const downloads: Promise<void>[] = [];
 	const downloadResources = plugin.downloadLinguisticResources.bind(plugin);
 	plugin.downloadLinguisticResources = (...args) => { const download = downloadResources(...args); downloads.push(download); return download; };
-	for (const kind of publicDictionaryKinds) {
+	check(!container.querySelector(`details[data-section="${dictionaryLabels["champ-lexical"]}"]`), "Le champ lexical ne doit pas avoir de section de réglages");
+	for (const kind of dictionaryCommands) {
 		tab.update();
 		const section = container.querySelector<HTMLDetailsElement>(`details[data-section="${dictionaryLabels[kind]}"]`)!;
 		section.open = true;
@@ -143,7 +149,7 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 		const row = Array.from(current.querySelectorAll(".setting-item")).find(row => row.querySelector(".setting-item-name")?.textContent === "Finition")!;
 		check(current.open && row.querySelector("button")?.textContent === "Recharger" && row.querySelectorAll("button").length === 1 && current.querySelector<HTMLSelectElement>("select")?.selectedOptions[0]?.text === "Finition", "Le dictionnaire public doit rester rechargeable sur sa propre ligne et la section ouverte");
 		const result = await store.lookup(kind, kind === "antonymes" ? "chaud" : kind === "conjugaisons" ? "aimer" : "chat");
-		check(result.dictionary.license?.name === "CC-BY-SA-4.0" && result.dictionary.license.source === "https://fr.wiktionary.org/" && result.rows.length > 0, "Licence, provenance ou résultat public absent");
+		check(result.dictionary.license?.name === "CC-BY-SA-4.0" && result.dictionary.license.source === (kind === "citations" ? "https://fr.wikiquote.org/" : "https://fr.wiktionary.org/") && result.rows.length > 0, "Licence, provenance ou résultat public absent");
 		if (kind === "antonymes") check(result.rows.some(row => row.words?.includes("froid")), "L’antonyme public attendu est absent");
 		if (kind === "phonetique") check(result.rows.some(row => row.text === "ʃa"), "La transcription API publique est absente");
 		if (kind === "rimes") check(result.rows.some(row => row.words?.includes("rat")), "La rime phonétique publique est absente");
@@ -153,7 +159,7 @@ export async function checkWordDictionaries(Plugin: typeof FinitionPlugin, getMe
 	check(plugin.settings.spellingEngine === spellingEngine && JSON.stringify(plugin.settings.wordDictionaries) === privateDictionaries, "Le téléchargement d’un dictionnaire change le correcteur ou les imports personnels");
 	await plugin.loadSettings();
 	await plugin.loadLinguisticResources();
-	check(publicDictionaryKinds.every(kind => store.has(kind) && plugin.settings.wordDictionaryPaths[kind] === ""), "Le choix public n’est pas conservé après rechargement");
+	check(dictionaryCommands.every(kind => store.has(kind) && plugin.settings.wordDictionaryPaths[kind] === ""), "Le choix public n’est pas conservé après rechargement");
 	const sample = (await store.lookup("antonymes", "chaud")).dictionary;
 	for (const license of [null, "CC-BY-SA-4.0", { ...sample.license, url: "javascript:alert(1)" }, { ...sample.license, source: "file:///tmp/source" }, { ...sample.license, attribution: "" }, { ...sample.license, sha256: "x" }, { ...sample.license, revision: "x\n" }]) {
 		let rejected = false;

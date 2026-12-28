@@ -29,7 +29,7 @@ export function revealAnalysisResult(view: EditorView, highlight: Pick<Highlight
 interface AnalysisSnapshot {
 	doc: EditorView["state"]["doc"];
 	mode: FinitionMode | "grammalecte" | "ai";
-	highlights: Array<Pick<Highlight, "from" | "to"> & { lemma?: string }>;
+	highlights: Pick<Highlight, "from" | "to">[];
 	pending: boolean;
 	initialized: boolean;
 	wordCount?: number;
@@ -66,9 +66,8 @@ export class AnalysisNavigation {
 				if (!view || !snapshot || snapshot.pending || !snapshot.highlights.length) return;
 				const selected = view.state.field(navigationFocus, false);
 				const position = selected?.size ? selected.iter().from : view.state.selection.main.from;
-				const group = snapshot.highlights.find(highlight => highlight.from <= position && position < highlight.to)?.lemma;
-				const matches = group ? snapshot.highlights.filter(highlight => highlight.lemma === group) : snapshot.highlights;
-				const highlights = direction === "next" ? matches : [...matches].reverse();
+				// Un groupe sélectionné au clic a déjà réduit cette liste (voir editor-extension.ts).
+				const highlights = direction === "next" ? snapshot.highlights : [...snapshot.highlights].reverse();
 				const highlight = highlights.find(({ from }) => direction === "next" ? from > position : from < position) ?? highlights[0];
 				snapshot.initialized = true;
 				revealAnalysisResult(view, highlight);

@@ -126,14 +126,18 @@ export async function checkDocumentNavigation(Navigation: typeof AnalysisNavigat
 		editor.dispatch({ selection: { anchor: 2, head: 4 } });
 		navigation.update(view, grouped, false);
 		forward.dispatchEvent(new Event("click"));
-		assert.equal(editor.state.selection.main.head, 20, `${mode} : la flèche doit sauter les autres groupes après une sélection de texte`);
+		assert.equal(editor.state.selection.main.head, 10, `${mode} : sans groupe sélectionné au clic, la flèche doit parcourir tous les groupes`);
 		forward.dispatchEvent(new Event("click"));
-		assert.equal(editor.state.selection.main.head, 2, `${mode} : la navigation doit boucler dans le même groupe`);
+		assert.equal(editor.state.selection.main.head, 20, `${mode} : la flèche suivante doit atteindre le dernier surlignage`);
+		forward.dispatchEvent(new Event("click"));
+		assert.equal(editor.state.selection.main.head, 2, `${mode} : la navigation doit boucler sur tous les surlignages`);
+		editor.dispatch({ selection: { anchor: 20 } });
 		back.dispatchEvent(new Event("click"));
-		assert.equal(editor.state.selection.main.head, 20, `${mode} : la flèche précédente doit rester dans le groupe pointé`);
-		editor.dispatch({ selection: { anchor: 10 } });
+		assert.equal(editor.state.selection.main.head, 10, `${mode} : la flèche précédente doit parcourir tous les groupes`);
+		navigation.update(view, grouped.filter(mark => mark.lemma === "sélection"), false);
+		editor.dispatch({ selection: { anchor: 2 } });
 		forward.dispatchEvent(new Event("click"));
-		assert.equal(editor.state.selection.main.head, 10, `${mode} : un groupe isolé ne doit pas rejoindre une autre catégorie`);
+		assert.equal(editor.state.selection.main.head, 20, `${mode} : un groupe sélectionné au clic doit limiter la navigation`);
 	}
 	plugin.settings.mode = "repetition";
 	plugin.settings.repetitionCountDisplay = "percent";

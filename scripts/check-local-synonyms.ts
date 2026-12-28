@@ -5,7 +5,7 @@ import type FinitionPlugin from "../main";
 import { resourceFixture } from "./check-linguistic-resources";
 import { FinitionSettingTab } from "../plugin/settings-tab";
 
-export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu: () => Array<{ title: string; disabled: boolean; click: () => Promise<void> }>, setHandler: (handler: (request: { url: string; method?: string; body?: string }) => Promise<{ status: number; arrayBuffer: ArrayBuffer }>) => void, requests: unknown[], notices: string[], modals: Array<{ close: () => void }>): Promise<void> {
+export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu: () => Array<{ title: string; titleNode?: DocumentFragment; disabled: boolean; click: () => Promise<void> }>, setHandler: (handler: (request: { url: string; method?: string; body?: string }) => Promise<{ status: number; arrayBuffer: ArrayBuffer }>) => void, requests: unknown[], notices: string[], modals: Array<{ close: () => void }>): Promise<void> {
 	const check = (condition: unknown, message: string) => { if (!condition) throw new Error(message); };
 	const fixture = await resourceFixture(false);
 	const view = new EditorView({ parent: document.body.createDiv(), state: EditorState.create({ doc: "Un pas rapide.", selection: { anchor: 13, head: 7 } }) });
@@ -32,20 +32,20 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	check(["Compteur du document", "Grammalecte", "CamemBERT", "Clé API Anthropic", "Empan de répétition (caractères)", "Palette"].every(name => searchable.includes(name)), "Les paramètres ne sont pas indexés pour la recherche Obsidian");
 	tab.update();
 	const settingNames = Array.from(container.querySelectorAll(".setting-item-name")).map(row => row.textContent);
-	check(settingNames.slice(0, 6).join("|") === "Compteur du document|Masquer le compteur de backlinks|Une seule note ouverte|Taille maximale de document analysé|Mode debug|Corrections" && !settingNames.includes("Mode actif"), "Mode debug doit suivre les réglages généraux et précéder Corrections, sans Mode actif");
+	check(settingNames.slice(0, 7).join("|") === "Barre latérale gauche|Compteur du document|Masquer le compteur de backlinks|Une seule note ouverte|Taille maximale de document analysé|Mode debug|Ponctuation" && !settingNames.includes("Mode actif"), "Mode debug doit suivre les réglages généraux et précéder Ponctuation, sans Mode actif");
 	const singleNote = Array.from(container.querySelectorAll(".setting-item")).find(row => row.querySelector(".setting-item-name")?.textContent === "Une seule note ouverte")!;
 	check(!singleNote.querySelector<HTMLInputElement>('input[type="checkbox"]')!.checked && singleNote.querySelector<HTMLAnchorElement>("a")?.href === "https://github.com/kepano/obsidian-hider", "Une seule note ouverte doit être désactivé par défaut et proposer le lien Hider");
-	const expectedSections = "Corrections|Corrections IA|Synonymes|Définitions|Antonymes|Phonétique|Rimes|Répétitions|Cadence|Monotonie|Palette";
+	const expectedSections = "Ponctuation|Corrections|Corrections IA|Synonymes|Définitions|Antonymes|Phonétique|Rimes|Conjugaisons|Étymologie|Citations|Répétitions|Cadence|Monotonie|Palette";
 	check(Array.from(container.querySelectorAll(".setting-item-heading .setting-item-name")).map(heading => heading.textContent).join("|") === expectedSections, "Les sections sont mal ordonnées ou le titre Neuronal subsiste");
 	const sections = Array.from(container.querySelectorAll<HTMLDetailsElement>("details"));
-	check(sections.map(section => section.querySelector("summary")?.textContent).join("|") === expectedSections && sections.every(section => !section.open), "Toutes les sections de Corrections à Palette doivent être repliées par défaut");
+	check(sections.map(section => section.querySelector("summary")?.textContent).join("|") === expectedSections && sections.every(section => !section.open), "Toutes les sections de Ponctuation à Palette doivent être repliées par défaut");
 	check(sections.every(section => section.querySelector("summary")!.checkVisibility() && !section.querySelector<HTMLElement>(".finition-settings-section-body")!.checkVisibility()), "Une section repliée cache son titre ou expose ses détails");
 	for (const title of ["Corrections", "Corrections IA"]) container.querySelector<HTMLDetailsElement>(`details[data-section="${title}"]`)!.open = true;
 	container.querySelector<HTMLDetailsElement>('details[data-section="Synonymes"]')!.open = true;
 	sections.at(-1)!.open = true;
 	tab.update();
 	check(["Corrections", "Corrections IA", "Synonymes", "Palette"].every(title => container.querySelector<HTMLDetailsElement>(`details[data-section="${title}"]`)!.open) && !container.querySelector<HTMLDetailsElement>('details[data-section="Définitions"]')!.open, "Une actualisation referme les sections ouvertes ou ouvre leurs voisines");
-	check(container.querySelector('details[data-section="Corrections"] select') && container.querySelector('details[data-section="Corrections IA"] .setting-item-name')?.textContent === "Clé API Anthropic" && !container.querySelector('details[data-section="Corrections IA"] input[type="password"]') && container.querySelector('details[data-section="Répétitions"] textarea') && container.querySelector('details[data-section="Cadence"] select') && container.querySelector('details[data-section="Monotonie"] input'), "Des réglages sont sortis de leur section ou les clés sont encore saisies comme du texte");
+	check(container.querySelector('details[data-section="Corrections"] select') && container.querySelector('details[data-section="Corrections IA"] .finition-settings-section-body .setting-item-name')?.textContent === "Clé API Anthropic" && !container.querySelector('details[data-section="Corrections IA"] input[type="password"]') && container.querySelector('details[data-section="Répétitions"] textarea') && container.querySelector('details[data-section="Cadence"] select') && container.querySelector('details[data-section="Monotonie"] input'), "Des réglages sont sortis de leur section ou les clés sont encore saisies comme du texte");
 	const debug = Array.from(container.querySelectorAll(".setting-item")).find(row => row.querySelector(".setting-item-name")?.textContent === "Mode debug")!.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
 	check(!debug.checked, "Le mode debug est activé par défaut");
 	debug.checked = true;
@@ -76,7 +76,8 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	check(Array.from(container.querySelectorAll(".setting-item-name")).map(row => row.textContent).join("|") === "Synonymes|Dictionnaire|Finition|Charger un dictionnaire", "L’ordre des réglages de synonymes est incorrect");
 	check(buttons().map(button => button.textContent).join("|") === "Charger|Charger|Parcourir…", "Des commandes de suppression sont présentes sans dictionnaire personnel");
 	const menu = () => { (plugin as unknown as { showModeMenu: (event: MouseEvent) => void }).showModeMenu(new MouseEvent("click")); return getMenu(); };
-	check(menu().find(item => item.title === "Synonymes")?.disabled, "Synonymes actif sans données");
+	const missing = (title: string) => { const item = menu().find(item => item.title === title); check(item, `Entrée absente du menu : ${title}`); return Boolean(item!.titleNode?.querySelector(".finition-resource-required")); };
+	check(missing("Synonymes"), "Synonymes actif sans données");
 	const beforeDownload = requests.length;
 	const engine = plugin.settings.spellingEngine;
 	const prefix = "https://github.com/tcrouzet/finition/releases/download/resources-0.4.3/";
@@ -88,7 +89,7 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	check(requests.length === beforeDownload + 6 && plugin.hasSynonyms && plugin.settings.spellingEngine === engine, "Pack synonymes incomplet ou moteur modifié");
 	await plugin.loadSettings();
 	await plugin.loadLinguisticResources();
-	check(plugin.hasSynonyms && !menu().find(item => item.title === "Synonymes")?.disabled && menu().some(item => item.title === "Synonymes IA"), "Choix locaux/IA absents après rechargement");
+	check(plugin.hasSynonyms && !missing("Synonymes") && menu().some(item => item.title === "Synonymes IA"), "Choix locaux/IA absents après rechargement");
 	tab.update();
 	check(select().options.length === 1 && select().options[0].text === "Finition" && buttons()[0].textContent === "Recharger", "Finition installé manque dans le sélecteur");
 	const offline = requests.length;
@@ -122,10 +123,10 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	for (const selection of [{ anchor: 7, head: 7 }, { anchor: 3, head: 13 }]) {
 		view.dispatch({ selection });
 		const item = menu().find(item => item.title === "Synonymes")!;
-		check(!item.disabled, "Une sélection absente ou invalide grise Synonyme malgré le dictionnaire installé");
+		check(!item.disabled && !missing("Synonymes"), "Une sélection absente ou invalide grise Synonyme malgré le dictionnaire installé");
 		const before = notices.length;
 		await item.click();
-		check(!document.querySelector(".finition-synonyms") && notices.length === before + 1 && notices.at(-1) === "Synonyme : sélectionne un seul mot." && editor.getValue() === "Un pas rapide.", "Le clic ne demande pas de sélectionner un mot ou modifie le texte");
+		check(!document.querySelector(".finition-synonyms") && notices.length === before + 1 && notices.at(-1) === "Synonymes : sélectionne un seul mot." && editor.getValue() === "Un pas rapide.", "Le clic ne demande pas de sélectionner un mot ou modifie le texte");
 	}
 	for (const text of ["[rapide](https://example.org)", "https://example.org/rapide", "![rapide](image.png)", "[[Note|rapide]]", "<a href='https://example.org'>rapide</a>", "[rapide][ref]\n\n[ref]: https://example.org"]) {
 		const from = text.indexOf("rapide");
@@ -183,7 +184,7 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	const insert = document.querySelector<HTMLButtonElement>(".finition-synonyms-insert")!;
 	check(insert.dataset.icon === "message-square-plus" && !insert.textContent && insert.getAttribute("aria-label") === "Insérer la liste en remarque", "Remarque locale sans icône accessible");
 	insert.click();
-	check(editor.getValue() === "Un pas rapide.\n\n%%\nSynonyme — rapide\n\n" + "**Nom**\n\n**Personne qui soutient une cause.**\n\n- **Partisan** — personnel, fidèle\n  - **rare** — mainteneur\n- **Représentant** — apôtre\n  - **rare** — apôtre\n\n**Personne qui protège.**\n\n- **Protecteur** — personnel, gardien\n  - **québec** — obstineur\n    - **familier** — obstineux" + "\n%%\n", "La remarque locale perd ses sens ou registres");
+	check(editor.getValue() === "Un pas rapide.\n\n%%\nSynonymes — rapide\n\n" + "**Nom**\n\n**Personne qui soutient une cause.**\n\n- **Partisan** — personnel, fidèle\n  - **rare** — mainteneur\n- **Représentant** — apôtre\n  - **rare** — apôtre\n\n**Personne qui protège.**\n\n- **Protecteur** — personnel, gardien\n  - **québec** — obstineur\n    - **familier** — obstineux" + "\n%%\n", "La remarque locale perd ses sens ou registres");
 	check(editor.getSelection() === "rapide" && view.hasFocus, "La remarque locale perd la sélection active");
 	reset();
 	await plugin.runSynonymsLocal();
@@ -194,7 +195,7 @@ export async function checkLocalSynonyms(Plugin: typeof FinitionPlugin, getMenu:
 	for (const path of ["../hors-coffre.json", "/tmp/hors-coffre.json", "absent.json", "dictionnaires/prive.json"]) {
 		let rejected = false;
 		try { await plugin.setSynonymDictionaryPath(path); } catch { rejected = true; }
-		check(rejected && plugin.settings.synonymDictionaryPath === importedPath && plugin.hasSynonyms && !menu().find(item => item.title === "Synonymes")?.disabled, "Un import invalide désactive le dernier dictionnaire valide");
+		check(rejected && plugin.settings.synonymDictionaryPath === importedPath && plugin.hasSynonyms && !missing("Synonymes"), "Un import invalide désactive le dernier dictionnaire valide");
 	}
 	const save = plugin.saveSettings.bind(plugin);
 	plugin.saveSettings = async () => { throw new Error("Écriture impossible"); };

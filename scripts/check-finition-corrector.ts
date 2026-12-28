@@ -76,7 +76,7 @@ export async function checkFinitionCorrector(Plugin: typeof FinitionPlugin, getC
 	const fixture = await resourceFixture();
 	let documentText = "Une bonjor.";
 	let report = "";
-	const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { getValue: () => documentText, getSelection: () => "", listSelections: () => [{ anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 0 } }], getCursor: () => ({ line: 0, ch: 0 }), posToOffset: () => 0 } });
+	const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { file: { path: "test.md" }, editor: { getValue: () => documentText, getSelection: () => "", listSelections: () => [{ anchor: { line: 0, ch: 0 }, head: { line: 0, ch: 0 } }], getCursor: () => ({ line: 0, ch: 0 }), posToOffset: () => 0 } });
 	const plugin = new Plugin({ workspace: { iterateAllLeaves() {}, getLeaf: () => ({ async openFile() {} }), getActiveViewOfType: () => null, getMostRecentLeaf: () => activeView ? { view } : null }, vault: { adapter: fixture.adapter, getAbstractFileByPath: () => null, async read() { return report; }, async create(_path: string, content: string) { report = content; return {}; } } } as unknown as App, { id: "finition", name: "Finition", version: "0.0.0", minAppVersion: "1.0.0", description: "", author: "", dir: "test-plugin" });
 	const internal = plugin as unknown as { ensureSpellingEngine: () => Promise<FinitionCorrectorEngine>; pendingCategoryWords: Set<string>; resolvePendingWordCategories: () => Promise<void>; runStructureReport: () => Promise<void>; showModeMenu: (event: MouseEvent) => void };
 	await plugin.loadSettings();

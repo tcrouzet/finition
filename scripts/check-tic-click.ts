@@ -42,7 +42,7 @@ async function main() {
 	import { DEFAULT_SETTINGS } from "./plugin/types";
 	import { notices, menuOpenCount, setRequestHandler, requests, modals, lastMenu } from "obsidian";
 	import { checkAnalysisNavigation } from "./scripts/check-analysis-navigation";
-	import { checkAICorrections, checkAICorrectionLayout } from "./scripts/check-ai-corrections";
+	import { checkAICorrectionNote } from "./scripts/check-ai-correction-note";
 	import { checkAIHistory } from "./scripts/check-ai-history";
 	import { checkAIPreview } from "./scripts/check-ai-preview";
 	import { checkAINoteLock } from "./scripts/check-ai-note-lock";
@@ -92,11 +92,10 @@ async function main() {
 	    const grammarChecks = checkGrammalecteRelease(ReleasedPlugin).then(() => console.error("finition-test-step", "grammalecte", Math.round(performance.now())));
 	    const neuralChecks = checkFinitionNeural(ReleasedPlugin).then(() => console.error("finition-test-step", "neural", Math.round(performance.now())));
 	    const lexiconChecks = checkLexiconDictionaries(ReleasedPlugin);
-	    checkAICorrections();
+	    checkAICorrectionNote();
 	    checkAIHistory();
 	    await checkAIPreview();
 	    checkAINoteLock();
-	    await checkAICorrectionLayout();
 	    await checkCorrectionGutter();
 	    await checkPromptModels(ReleasedPlugin);
 	    await checkSynonyms(setRequestHandler, requests, notices, modals);
@@ -115,7 +114,7 @@ async function main() {
 	  } catch (error) { document.querySelector("#result").textContent = "FAIL: " + error.message; }
 	});` },
 		bundle: true, outfile: path.join(directory, "check.js"), loader: { ".md": "text" }, nodePaths: [path.join(process.cwd(), "node_modules")],
-		external: ["fs/promises", "fs", "os", "path", "process", "child_process"],
+		external: ["fs/promises", "fs", "os", "path", "process", "child_process", "module"],
 		plugins: [rawAssets, { name: "obsidian-notice", setup(plugin: PluginBuild) {
 			plugin.onResolve({ filter: /^release-plugin$/ }, () => ({ path: path.join(directory, "main.js") }));
 			plugin.onResolve({ filter: /^obsidian$/ }, () => ({ path: "obsidian", namespace: "test" }));
@@ -134,7 +133,7 @@ async function main() {
 				};
 				HTMLElement.prototype.createEl = function(tag, options) { return this.appendChild(configure(document.createElement(tag), options)); };
 				DocumentFragment.prototype.createEl = HTMLElement.prototype.createEl;
-				DocumentFragment.prototype.appendText = function(text) { this.append(text); };
+				HTMLElement.prototype.appendText = DocumentFragment.prototype.appendText = function(text) { this.append(text); };
 				HTMLElement.prototype.createSpan = function(options) { return this.createEl("span", options); };
 				globalThis.createEl = (tag, options) => configure(document.createElement(tag), options);
 				globalThis.createSpan = options => configure(document.createElement("span"), options);

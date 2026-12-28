@@ -1,3 +1,4 @@
+import {codexRequests, launchCodex} from './codex-rpc';
 
 import { Platform } from "obsidian";
 import { hasResponseText } from "./clean";
@@ -37,14 +38,17 @@ export class CodexClient {
 	private child: import("child_process").ChildProcessWithoutNullStreams | null = null;
 	private hostProcess: typeof import("process") | undefined;
 	private buffer = "";
-	private nextId = 0;
 	private stopping = false;
 	private closed = Promise.resolve();
 	private threadConfig: CodexRpcObject = {};
 	private version = "";
 	private readonly handlers: CodexClientHandlers;
 	private readonly options: CodexClientOptions;
-	private readonly pending = new Map<number, { method: string; resolve: (result: CodexRpcObject) => void; reject: (error: Error) => void; timer: number }>();
+	private readonly rpc = codexRequests(message => this.write(message), (error, method) => {
+		const detail = error.code === -32601 ? this.options.translate("featureUnavailable") : typeof error.message === "string" ? error.message : this.options.translate("codexError");
+		const advice = typeof error.code === "number" && ([-32601, -32602].includes(error.code) || error.code === -32600 && /unknown (variant|method)|method not found/i.test(String(error.message))) ? this.options.translate("updateCodexOrOrelius") : "";
+		return new Error(this.options.translate("codex2", { value1: this.version, value2: method, value3: detail, value4: advice }));
+	}, method => this.fail(new Error(this.options.translate("codexIsNotRespondingToCheckItsAvailabilityThen", { value1: this.version, value2: method }))));
 
 	constructor(handlers: CodexClientHandlers, options: CodexClientOptions) { this.handlers = handlers; this.options = options; }
 
@@ -60,8 +64,8 @@ export class CodexClient {
 		if (this.child) throw new Error(this.options.translate("aCodexConnectionIsAlreadyOpen"));
 		const childProcess = await import("child_process");
 		const process = this.hostProcess = await import("process");
-		const child = childProcess.spawn(binary, ["app-server", "--listen", "stdio://", ...(this.options.appServerArgs ?? [])], {
-			cwd, stdio: ["pipe", "pipe", "pipe"], detached: process.platform !== "win32",
+		const child = launchCodex(childProcess.spawn, binary, this.options.appServerArgs ?? [], {
+			cwd, detached: process.platform !== "win32",
 			env: options.environment ? { ...process.env, ...options.environment } : process.env,
 		});
 		this.child = child;
@@ -89,17 +93,7 @@ export class CodexClient {
 
 	request(method: string, params: CodexRpcObject): Promise<CodexRpcObject> {
 		if (method === "thread/start" || method === "thread/resume") params = { ...params, config: { ...object(params.config), ...this.threadConfig } };
-		const id = ++this.nextId;
-		return new Promise((resolve, reject) => {
-			const timer = window.setTimeout(() => {
-				this.pending.delete(id);
-				const error = new Error(this.options.translate("codexIsNotRespondingToCheckItsAvailabilityThen", { value1: this.version, value2: method }));
-				reject(error); this.fail(error);
-			}, 30000);
-			this.pending.set(id, { method, resolve, reject, timer });
-			try { this.write({ id, method, params }); }
-			catch (error) { window.clearTimeout(timer); this.pending.delete(id); reject(error instanceof Error ? error : new Error(String(error))); }
-		});
+		return this.rpc.request(method, params);
 	}
 
 	respond(id: CodexRpcId, result: CodexRpcObject): void { this.write({ id, result }); }
@@ -109,7 +103,7 @@ export class CodexClient {
 		this.stopping = true;
 		const child = this.child;
 		this.child = null;
-		this.rejectPending(new Error(this.options.translate("codexConnectionClosed")));
+		this.rpc.fail(new Error(this.options.translate("codexConnectionClosed")));
 		const process = this.hostProcess;
 		if (!child || !process) return this.closed;
 		this.closed = child.pid && child.exitCode === null && child.signalCode === null ? new Promise<void>(resolve => { child.once("close", () => resolve()); }) : Promise.resolve();
@@ -142,22 +136,13 @@ export class CodexClient {
 					const params = object(message.params);
 					if (typeof message.id === "number" || typeof message.id === "string") this.handlers.request({ id: message.id, method: message.method, params });
 					else this.handlers.notification(message.method, params);
-				} else if (typeof message.id === "number") {
-					const pending = this.pending.get(message.id); if (!pending) continue;
-					window.clearTimeout(pending.timer); this.pending.delete(message.id);
-					if (message.error) {
-						const error = object(message.error), detail = error.code === -32601 ? this.options.translate("featureUnavailable") : typeof error.message === "string" ? error.message : this.options.translate("codexError");
-						const advice = typeof error.code === "number" && ([-32601, -32602].includes(error.code) || error.code === -32600 && /unknown (variant|method)|method not found/i.test(String(error.message))) ? this.options.translate("updateCodexOrOrelius") : "";
-						pending.reject(new Error(this.options.translate("codex2", { value1: this.version, value2: pending.method, value3: detail, value4: advice })));
-					} else pending.resolve(object(message.result));
-				}
+				} else this.rpc.receive(message);
 			} catch (error) { this.fail(new Error(this.options.translate("invalidCodexExchange", { value1: error instanceof Error ? error.message : String(error) }))); return; }
 		}
 		if (this.buffer.length > 16 * 1024 * 1024) this.fail(new Error(this.options.translate("codexResponseTooLarge")));
 	}
 
-	private rejectPending(error: Error): void { for (const pending of this.pending.values()) { window.clearTimeout(pending.timer); pending.reject(error); } this.pending.clear(); }
-	private fail(error: Error): void { if (this.stopping) return; this.rejectPending(error); void this.stop(); this.handlers.exit(error.message); }
+	private fail(error: Error): void { if (this.stopping) return; this.rpc.fail(error); void this.stop(); this.handlers.exit(error.message); }
 }
 
 export function cancelCodex(): void { for (const cancel of cancellations) cancel(); }
@@ -190,31 +175,25 @@ async function runCodex(opts: CodexTask): Promise<CodexResult> {
 	let buffer = "", threadId = "", answer = "";
 	let turnId = "";
 	const finishedTurns = new Set<string>();
-	let nextId = 0, stopped = false;
-	const pending = new Map<number, { resolve: (value: ObjectValue) => void; reject: (error: Error) => void }>();
+	let stopped = false;
 	let complete: ((value: CodexReply) => void) | undefined;
 	let failure: string | null = null;
 	const fail = (message: string) => {
 		stopped = true;
 		failure = message;
 		complete?.({ text: null, error: message });
-		for (const request of pending.values()) request.reject(new Error(message));
-		pending.clear();
+		rpc.fail(new Error(message));
 	};
 	const cancel = () => fail("Requête Codex annulée.");
-	cancellations.add(cancel);
-	opts.signal?.addEventListener("abort", cancel, { once: true });
-	if (opts.signal?.aborted) cancel();
 	const write = (value: ObjectValue) => {
 		if (stopped || !child || child.stdin.destroyed) throw new Error("Connexion Codex fermée.");
 		child.stdin.write(`${JSON.stringify(value)}\n`);
 	};
-	const request = (method: string, params: ObjectValue): Promise<ObjectValue> => new Promise((resolve, reject) => {
-		const id = ++nextId;
-		pending.set(id, { resolve, reject });
-		try { write({ id, method, params }); }
-		catch (error) { pending.delete(id); reject(error instanceof Error ? error : new Error(String(error))); }
-	});
+	const rpc = codexRequests(write, error => new Error(typeof error.message === "string" ? error.message : "Erreur Codex."));
+	const { request } = rpc;
+	cancellations.add(cancel);
+	opts.signal?.addEventListener("abort", cancel, { once: true });
+	if (opts.signal?.aborted) cancel();
 	try {
 		progress("Connexion à Codex…");
 		const childProcess = await import("child_process");
@@ -228,8 +207,8 @@ async function runCodex(opts: CodexTask): Promise<CodexResult> {
 		const disabled = ["apps", "plugins", "hooks", "multi_agent", "multi_agent_v2", "shell_tool", "unified_exec", "code_mode", "code_mode_host", "computer_use", "browser_use", "image_generation", "view_image"];
 		const binary = await codexExecutable(executable);
 		if (stopped) return { text: null, error: failure };
-		child = childProcess.spawn(binary, ["app-server", "--listen", "stdio://", "-c", "notify=[]", "-c", "project_doc_max_bytes=0", ...disabled.flatMap(feature => ["--disable", feature])], {
-			cwd: os.tmpdir(), stdio: ["pipe", "pipe", "pipe"], windowsHide: true, detached: process.platform !== "win32",
+		child = launchCodex(childProcess.spawn, binary, ["-c", "notify=[]", "-c", "project_doc_max_bytes=0", ...disabled.flatMap(feature => ["--disable", feature])], {
+			cwd: os.tmpdir(), windowsHide: true, detached: process.platform !== "win32",
 		});
 		child.once("error", error => fail(`Impossible de lancer Codex : ${error.message}`));
 		child.once("close", () => { if (!stopped) fail("La connexion Codex s’est arrêtée avant la fin de la réponse."); });
@@ -268,15 +247,7 @@ async function runCodex(opts: CodexTask): Promise<CodexResult> {
 							else if (!hasResponseText(answer)) fail("Codex n’a renvoyé aucun texte.");
 							else { if (turnId) finishedTurns.add(turnId); complete({ text: answer, error: null }); complete = undefined; }
 						}
-					} else if (typeof message.id === "number") {
-						const response = pending.get(message.id);
-						if (!response) continue;
-						pending.delete(message.id);
-						if (message.error) {
-							const detail = object(message.error).message;
-							response.reject(new Error(typeof detail === "string" ? detail : "Erreur Codex."));
-						} else response.resolve(object(message.result));
-					}
+					} else rpc.receive(message);
 				} catch { fail("Réponse Codex invalide."); }
 			}
 		});

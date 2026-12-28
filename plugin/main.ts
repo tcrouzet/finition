@@ -42,8 +42,8 @@ import { hasResponseText } from "./ai/clean";
 import { markdownLinks } from "./markdown-links";
 import { reviseChunkWithRetryAnthropic } from "./ai/anthropic";
 import { reviseChunkWithRetryOpenAI } from "./ai/openai";
-import { cancelCodex, withCodexSession, type CodexRevision } from "./ai/codex";
-import { cancelClaudeCode, withClaudeCodeSession } from "./ai/claude-code";
+import type { CodexRevision } from "./ai/codex";
+import { cli } from "./obsidian-toolbox/src/ai/cli";
 import { aiModelName, getAIConnection } from "./ai/provider";
 import { cancelSynonyms, runSynonyms } from "./ai/synonyms";
 import { fixPunctuationSpacing, fixBlankLinesProtected, fixApostrophesProtected } from "./modes/punctuation";
@@ -262,8 +262,7 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		this.unlockAINote = null;
 		closeGrammalectePopup();
 		cancelSynonyms();
-		cancelCodex();
-		cancelClaudeCode();
+		for (const agent of Object.values(cli)) agent.cancel();
 		this.finishAnalysisProgress();
 		this.lexiconEngine?.destroy();
 		this.lexiconLoad = undefined;
@@ -288,7 +287,10 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		this.settings.codexPath = typeof this.settings.codexPath === "string" ? this.settings.codexPath.trim() : "";
 		this.settings.claudeCodeModel = typeof this.settings.claudeCodeModel === "string" ? this.settings.claudeCodeModel.trim() : "";
 		this.settings.claudeCodePath = typeof this.settings.claudeCodePath === "string" ? this.settings.claudeCodePath.trim() : "";
-		this.settings.codexEffort = typeof this.settings.codexEffort === "string" && /^[a-z][a-z0-9_-]{0,31}$/u.test(this.settings.codexEffort.trim()) ? this.settings.codexEffort.trim() : DEFAULT_SETTINGS.codexEffort;
+		for (const key of ["codexEffort", "claudeCodeEffort"] as const) {
+			const effort: unknown = this.settings[key];
+			this.settings[key] = typeof effort === "string" && /^[a-z][a-z0-9_-]{0,31}$/u.test(effort.trim()) ? effort.trim() : DEFAULT_SETTINGS[key];
+		}
 		this.settings.localAIServer = typeof this.settings.localAIServer === "string" ? this.settings.localAIServer.trim() : "";
 		this.settings.localAIModel = typeof this.settings.localAIModel === "string" ? this.settings.localAIModel.trim() : "";
 		if (!["none", "words", "characters", "both"].includes(this.settings.documentCountDisplay)) this.settings.documentCountDisplay = "none";
@@ -603,8 +605,7 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		this.unlockAINote = null;
 		closeGrammalectePopup();
 		cancelSynonyms();
-		cancelCodex();
-		cancelClaudeCode();
+		for (const agent of Object.values(cli)) agent.cancel();
 		const request = ++this.spellingRequest;
 		this.finishAnalysisProgress();
 		this.pendingCorrectionRequest = null;
@@ -856,11 +857,9 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 				}
 				processed = true;
 			};
-			if (connection.provider === "codex") {
-				await withCodexSession({ ...connection, system: this.settings.aiPrompt, onModel: model => { modelName = `Codex · ${model}`; } }, processChunks);
-			} else if (connection.provider === "claude-code") {
-				await withClaudeCodeSession({ ...connection, system: this.settings.aiPrompt, onModel: model => {
-					modelName = `Claude Code · ${model}`;
+			if (connection.provider === "codex" || connection.provider === "claude-code") {
+				await cli[connection.provider].session({ ...connection, system: this.settings.aiPrompt, onModel: model => {
+					modelName = aiModelName({ ...connection, model });
 					progress.setMessage(`Corrections IA · ${modelName} : analyse en cours…`);
 				} }, processChunks);
 			} else {
@@ -897,7 +896,7 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 		}
 	}
 
-	/** Calcule la ponctuation sur toute la note, avec validation selon le réglage. */
+	/** Corrige la ponctuation de la sélection, ou de toute la note sans sélection, avec validation selon le réglage. */
 	private async runPunctuationFix(): Promise<void> {
 		const view = requireCurrentNote(this.app);
 		if (!view) return;
@@ -909,32 +908,43 @@ export default class FinitionPlugin extends Plugin implements FinitionRuntime {
 			return;
 		}
 		const original = editor.getValue();
-		const selection = (editor as { cm?: EditorView }).cm?.state.selection.main;
+		const selected = editor.somethingSelected();
+		const from = selected ? editor.posToOffset(editor.getCursor("from")) : 0;
+		let to = selected ? editor.posToOffset(editor.getCursor("to")) : original.length;
+		const backwards = selected && editor.posToOffset(editor.getCursor("head")) === from;
 		const reset = this.resetAnalysis(), request = this.spellingRequest;
 		await reset;
 		if (request !== this.spellingRequest || getCurrentNote(this.app) !== view || editor.getValue() !== original) return;
-		let applied = apostrophesAutomatically ? fixApostrophesProtected(original) : original;
-		if (automatically) applied = fixBlankLinesProtected(fixPunctuationSpacing(applied, false));
+		// Calcul sur toute la note : une sélection isolée perdrait le contexte (code, guillemets, débuts de ligne).
+		const scopedGroups = (text: string, fixed: string) => diffToGroups(text, fixed)
+			.filter(group => !selected || group.delFrom >= from && group.delFrom < to && group.delTo <= to);
+		const applyScoped = (text: string, fixed: string) => {
+			if (!selected) return fixed;
+			const result = scopedGroups(text, fixed).reduceRight((value, group) => value.slice(0, group.delFrom) + (group.insText ?? "") + value.slice(group.delTo), text);
+			to += result.length - text.length;
+			return result;
+		};
+		let applied = apostrophesAutomatically ? applyScoped(original, fixApostrophesProtected(original)) : original;
+		if (automatically) applied = applyScoped(applied, fixBlankLinesProtected(fixPunctuationSpacing(applied, false)));
 		const fixed = fixBlankLinesProtected(fixPunctuationSpacing(applied));
 		if (applied !== original) {
 			const selections = editor.listSelections();
 			const scroll = editor.getScrollInfo();
 			editor.setValue(applied);
-			editor.setSelections(selections);
+			const start = editor.offsetToPos(from), end = editor.offsetToPos(to);
+			editor.setSelections(!selected ? selections : [backwards ? { anchor: end, head: start } : { anchor: start, head: end }]);
 			editor.scrollTo(scroll.left, scroll.top);
 		}
 
-		if (fixed !== applied) {
+		const groups = scopedGroups(applied, fixed);
+		if (groups.length) {
 			this.aiSourcePath = view.file?.path ?? null;
 			this.correctionSource = "punctuation";
-			this.aiGroups = diffToGroups(applied, fixed).map(group => ({ ...group, id: this.nextAiGroupId++ }));
+			this.aiGroups = groups.map(group => ({ ...group, id: this.nextAiGroupId++ }));
 			this.aiGroupsVersion++;
 			this.updateStatusBarIcon();
 			this.refreshAllEditors();
-			const highlights = this.aiGroups
-				.filter(group => !selection || selection.empty || group.delFrom >= selection.from && group.delFrom < selection.to)
-				.map(group => ({ from: group.delFrom, to: group.delTo }));
-			this.finishCorrectionAnalysis(view, highlights, "ai");
+			this.finishCorrectionAnalysis(view, groups.map(group => ({ from: group.delFrom, to: group.delTo })), "ai");
 			new Notice(`Ponctuation : ${this.aiGroups.length} correction(s) à valider.`);
 		} else if (applied !== original) {
 			new Notice("Ponctuation : corrections appliquées.");

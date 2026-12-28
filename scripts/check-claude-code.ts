@@ -20,6 +20,10 @@ export async function checkClaudeCode(): Promise<void> {
 		}
 		stdin = new Writable({ write: (data: Buffer, _encoding, done) => {
 			const message = JSON.parse(data.toString()) as { type: string; message: { role: string; content: string }; parent_tool_use_id: null };
+			if (message.type === "control_request") {
+				queueMicrotask(() => this.reply({ type: "control_response", response: { subtype: "success", response: { models: [{ value: "default", displayName: "Défaut" }, { value: "opus", displayName: "Opus", supportedEffortLevels: ["low", "high"] }, { value: "haiku", displayName: "Haiku" }] } } }));
+				done(); return;
+			}
 			assert.equal(message.type, "user"); assert.equal(message.message.role, "user"); assert.equal(message.parent_tool_use_id, null);
 			prompts.push(message.message.content);
 			queueMicrotask(() => {
@@ -65,19 +69,24 @@ export async function checkClaudeCode(): Promise<void> {
 	const module = { exports: {} };
 	runInNewContext(compiled.outputFiles[0].text, { module, require: (name: string) => { assert.ok(name in modules, name); return modules[name]; }, window: { setTimeout: (callback: () => void, delay: number) => { assert.equal(delay, 1500, "Seul l’arrêt forcé après fermeture doit avoir un délai"); timers.set(++timerId, callback); return timerId; }, clearTimeout: (id: number) => timers.delete(id) } });
 	const api = module.exports as typeof import("../plugin/ai/claude-code") & typeof import("../plugin/ai/provider") & Pick<typeof import("../plugin/types"), "DEFAULT_SETTINGS">;
-	const connection = api.getAIConnection({ ...api.DEFAULT_SETTINGS, aiModel: api.CLAUDE_CODE_MODEL, claudeCodePath: " /usr/bin/claude ", claudeCodeModel: " sonnet ", localAIServer: "http://localhost:11434" }, { getSecret: () => { throw new Error("Le fournisseur local ne doit pas lire les clés API"); } });
+	const connection = api.getAIConnection({ ...api.DEFAULT_SETTINGS, aiModel: api.CLAUDE_CODE_MODEL, claudeCodePath: " /usr/bin/claude ", claudeCodeModel: " sonnet ", claudeCodeEffort: " high ", localAIServer: "http://localhost:11434" }, { getSecret: () => { throw new Error("Le fournisseur local ne doit pas lire les clés API"); } });
 	assert.equal(connection.provider, "claude-code"); assert.equal(connection.model, "sonnet"); assert.equal(connection.executable, "/usr/bin/claude"); assert.equal(connection.apiKey, "");
+	assert.equal(connection.effort, "high"); assert.equal(api.DEFAULT_SETTINGS.claudeCodeEffort, "low");
+	assert.throws(() => api.getAIConnection({ ...api.DEFAULT_SETTINGS, aiModel: api.CLAUDE_CODE_MODEL, claudeCodeEffort: "--effort" }, { getSecret: () => null }), /effort de raisonnement Claude Code/);
 	assert.equal(api.detectProvider(api.CLAUDE_CODE_MODEL), "claude-code"); assert.equal(api.detectProvider("claude-test"), "anthropic");
 	assert.equal(api.aiModelName(connection), "Claude Code · sonnet");
 	assert.equal(await api.findClaudeCode(), "/usr/bin/claude"); assert.equal(await api.findClaudeCode("~/bin/claude"), "/home/test/bin/claude");
 	await assert.rejects(api.findClaudeCode("claude"), /absolu/);
 	launcher = true; await assert.rejects(api.findClaudeCode(), /installation native/); launcher = false;
 	assert.equal(await api.testClaudeCode(), "2.1.300"); assert.equal(prompts.length, 0, "Tester ne doit pas lancer de génération");
+	assert.deepEqual(JSON.parse(JSON.stringify(await api.listClaudeCodeModels())), [{ value: "opus", label: "Opus", efforts: ["low", "high"] }, { value: "haiku", label: "Haiku", efforts: [] }]);
+	assert.equal(prompts.length, 0, "Lister les modèles ne doit pas lancer de génération");
 	scenario = "login"; await assert.rejects(api.testClaudeCode(), /claude auth login/); scenario = "success";
 	let model = "";
 	const reply = await api.callClaudeCode({ ...connection, system: "Corrige.", userText: "Une fote, un œil.", onModel: value => { model = value; } });
 	assert.equal(reply.text, "Une faute, un œil."); assert.equal(reply.error, null); assert.equal(model, "claude-modele-test");
 	assert.equal(launches.at(-1)!.args[launches.at(-1)!.args.indexOf("--model") + 1], "sonnet");
+	assert.equal(launches.at(-1)!.args[launches.at(-1)!.args.indexOf("--effort") + 1], "high", "L’effort choisi n’est pas transmis à Claude Code");
 	const beforeSession = launches.length;
 	await api.withClaudeCodeSession({ system: "Corrige." }, async revise => {
 		for (const text of ["Première fote.", "Deuxième fote."]) assert.equal((await revise(text)).text, text.replace("fote", "faute"));

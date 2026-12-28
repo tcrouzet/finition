@@ -5,8 +5,7 @@ import { SynonymsModal } from "../ui/synonyms-modal";
 import { createRemarkInsertion } from "../ui/insert-remark";
 import { callAnthropic } from "./anthropic";
 import { callOpenAI } from "./openai";
-import { callCodex, cancelCodex } from "./codex";
-import { callClaudeCode, cancelClaudeCode } from "./claude-code";
+import { cli } from "../obsidian-toolbox/src/ai/cli";
 import { splitIntoChunks } from "./chunk";
 import { aiModelName, getAIConnection } from "./provider";
 import { selectionTouchesLink } from "../markdown-links";
@@ -78,11 +77,10 @@ export async function runSynonyms(app: App, settings: FinitionSettings): Promise
 	const progress = synonymProgress = new LoadingNotice(progressMessage(aiModelName(connection)), () => {
 		if (requestId !== synonymRequest) return;
 		cancelSynonyms();
-		if (connection.provider === "codex") cancelCodex();
-		if (connection.provider === "claude-code") cancelClaudeCode();
+		if (connection.provider === "codex" || connection.provider === "claude-code") cli[connection.provider].cancel();
 	});
 	try {
-		const request = connection.provider === "codex" ? callCodex : connection.provider === "claude-code" ? callClaudeCode : connection.provider === "openai" ? callOpenAI : callAnthropic;
+		const request = connection.provider === "openai" ? callOpenAI : connection.provider === "anthropic" ? callAnthropic : cli[connection.provider].call;
 		const result = await request({ ...connection, maxTokens: settings.aiMaxTokens, system: systemPrompt, userText: synonymContext(document, from, to), onModel: model => { if (requestId === synonymRequest) progress.setMessage(progressMessage(aiModelName({ ...connection, model }))); } });
 		if (requestId !== synonymRequest) return;
 		if (result.error || typeof result.text !== "string") throw new Error(result.error ?? "Réponse vide.");

@@ -21,11 +21,11 @@ export function detectProvider(model: string): AIProvider {
 }
 
 export function getAIConnection(settings: FinitionSettings, secrets: Pick<SecretStorage, "getSecret">): { provider: AIProvider; apiKey: string; model: string; baseUrl?: string; effort?: string; executable?: string } {
-	if (settings.aiModel === CLAUDE_CODE_MODEL) return { provider: "claude-code", apiKey: "", model: settings.claudeCodeModel.trim(), executable: settings.claudeCodePath.trim() };
-	if (settings.aiModel === CODEX_MODEL) {
-		const effort = settings.codexEffort.trim();
-		if (!/^[a-z][a-z0-9_-]{0,31}$/u.test(effort)) throw new Error("Choisis un effort de raisonnement Codex dans les réglages de Finition.");
-		return { provider: "codex", apiKey: "", model: settings.codexModel.trim(), effort, executable: settings.codexPath.trim() };
+	if (settings.aiModel === CLAUDE_CODE_MODEL || settings.aiModel === CODEX_MODEL) {
+		const claude = settings.aiModel === CLAUDE_CODE_MODEL;
+		const effort = (claude ? settings.claudeCodeEffort : settings.codexEffort).trim();
+		if (!/^[a-z][a-z0-9_-]{0,31}$/u.test(effort)) throw new Error(`Choisis un effort de raisonnement ${claude ? "Claude Code" : "Codex"} dans les réglages de Finition.`);
+		return { provider: claude ? "claude-code" : "codex", apiKey: "", model: (claude ? settings.claudeCodeModel : settings.codexModel).trim(), effort, executable: (claude ? settings.claudeCodePath : settings.codexPath).trim() };
 	}
 	if (settings.localAIServer.trim()) {
 		let url: URL;

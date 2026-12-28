@@ -1,3 +1,4 @@
+import { postAI } from "./provider-request";
 /**
  * Appel à l'API Claude (Anthropic) via `requestUrl` (obligatoire dans
  * Obsidian/Electron pour contourner les restrictions CORS de `fetch`).
@@ -22,22 +23,12 @@ interface AnthropicCallResult {
 
 export async function callAnthropic(opts: AnthropicCallOptions): Promise<AnthropicCallResult> {
 	try {
-		const response = await requestUrl({
-			url: "https://api.anthropic.com/v1/messages",
-			method: "POST",
-			headers: {
-				"x-api-key": opts.apiKey,
-				"anthropic-version": "2023-06-01",
-				"content-type": "application/json",
-			},
-			body: JSON.stringify({
+		const response = await postAI("messages", opts.apiKey, undefined, {
 				model: opts.model,
 				max_tokens: opts.maxTokens,
 				system: opts.system,
 				messages: [{ role: "user", content: opts.userText }],
-			}),
-			throw: false,
-		});
+		}, requestUrl);
 		if (response.status < 200 || response.status >= 300) {
 			// Anthropic renvoie un JSON { error: { type, message } } en cas
 			// d'échec (clé invalide, modèle inconnu, quota dépassé...) — on le

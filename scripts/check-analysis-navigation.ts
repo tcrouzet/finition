@@ -1,6 +1,6 @@
 import { Compartment, EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
-import { App, MarkdownView, type Command } from "obsidian";
+import { App, editorInfoField, MarkdownView, type Command } from "obsidian";
 import FinitionPlugin from "../main";
 import { DEFAULT_SETTINGS, FinitionMode, Highlight } from "../plugin/types";
 import { resourceFixture } from "./check-linguistic-resources";
@@ -41,7 +41,7 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 		getMostRecentLeaf: () => null,
 		getActiveViewOfType: () => active,
 		iterateAllLeaves: (visit: (leaf: { view: MarkdownView }) => void) => { if (active) visit({ view: active }); },
-		on: (event: string, callback: () => void) => { events.set(event, callback); return {}; },
+		on: (event: string, callback: () => void) => { const previous = events.get(event); events.set(event, () => { previous?.(); callback(); }); return {}; },
 	} } as unknown as App;
 	await plugin.onload();
 	const sidebarButton = document.querySelector<HTMLButtonElement>(".finition-left-sidebar-toggle")!;
@@ -96,8 +96,12 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	const parent = document.body.createDiv();
 	const text = "Introduction.\n\nIl semblerait que tout change. Il semblerait que rien ne bouge.";
 	const layout = new Compartment();
-	const view = new EditorView({ parent, state: EditorState.create({ doc: text, extensions: [...host.extensions, layout.of([])] }) });
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: view, getValue: () => view.state.doc.toString() } });
+	const note = { path: "navigation.md" }, otherNote = { path: "autre.md" };
+	const noteInfo = (file: { path: string }) => editorInfoField.init(() => ({ file }) as never);
+	const markdownView = (cm: EditorView, file: { path: string }) => Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { file, editor: { cm, getValue: () => cm.state.doc.toString(), getSelection: () => "" } });
+	const view = new EditorView({ parent, state: EditorState.create({ doc: text, extensions: [noteInfo(note), ...host.extensions, layout.of([])] }) });
+	const openNote = async (next: MarkdownView | null) => { active = next; events.get("active-leaf-change")!(); await turn(); };
+	await openNote(markdownView(view, note));
 	const documentCount = document.querySelector<HTMLElement>(".finition-document-count");
 	check(!documentCount!.parentElement!.hasAttribute("aria-label"), "L’infobulle Finition recouvre celle du compteur");
 	check(documentCount?.hidden, "Compteur du document visible par défaut");
@@ -125,11 +129,10 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	check(documentCount!.title === "1 mot · 1 signe (espaces compris)", "Infobulle incorrecte au singulier");
 	view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "Un été 😀." } });
 	events.get("editor-change")!();
-	active = null;
+	await openNote(null);
 	events.get("file-open")!();
 	check(documentCount!.hidden, "Compteur visible sans document");
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: view, getValue: () => view.state.doc.toString() } });
-	events.get("active-leaf-change")!();
+	await openNote(markdownView(view, note));
 	check(!documentCount!.hidden && documentCount!.textContent === "2W", "Compteur absent après changement de note");
 	plugin.settings.documentCountDisplay = "none";
 	plugin.updateDocumentCounts();
@@ -312,22 +315,22 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	view.dispatch({ selection: { anchor: view.state.doc.length } });
 	internal.updateAnalysisHighlights(view, ranges, true);
 	await turn();
-	check(counter!.textContent === "…" && next!.disabled && view.state.selection.main.head === view.state.doc.length, "Un résultat provisoire déclenche la navigation");
+	check(counter!.textContent === "…" && next!.disabled && view.state.selection.main.head === 2, "Le premier résultat provisoire n’est pas atteint ou la navigation est déjà active");
 	check(view.dom.querySelector(".finition-navigation-focused"), "Le premier résultat doit être repéré avant la fin de l’analyse");
 	internal.updateAnalysisHighlights(view, ranges, false);
 	await turn();
 	check(counter!.textContent === "1" && view.state.selection.main.head === 2, "La résolution asynchrone ne conserve pas le premier résultat");
 	next!.click();
 	check(view.state.selection.main.head === 2, "La flèche ne rejoint pas le résultat asynchrone");
-	const other = new EditorView({ parent: document.body.createDiv(), state: EditorState.create({ doc: "Autre note." }) });
+	const other = new EditorView({ parent: document.body.createDiv(), state: EditorState.create({ doc: "Autre note.", extensions: [noteInfo(otherNote)] }) });
 	view.dispatch({ selection: { anchor: view.state.doc.length } });
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: other } });
+	await openNote(markdownView(other, otherNote));
 	internal.updateAnalysisHighlights(view, ranges, false);
 	plugin.updateStatusBarIcon();
 	await turn();
 	check(view.state.selection.main.head === view.state.doc.length, "Une navigation différée déplace le curseur d’une note inactive");
 	check(counter!.textContent !== "1", "Une note inactive écrase le compteur actif");
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: view } });
+	await openNote(markdownView(view, note));
 	await plugin.setMode("hedging");
 	const showMenu = () => {
 		(plugin as unknown as { showModeMenu: (event: MouseEvent) => void }).showModeMenu(new MouseEvent("click"));
@@ -365,10 +368,10 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	next!.click();
 	check(view.state.selection.main.head === firstError, "Grammalecte : retour à la première faute absent");
 	check(menuOpened() === menuBeforeSpellingNavigation && view.state.doc.toString() === misspelled, "Grammalecte : navigation modifie le texte ou ouvre le menu");
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: other } });
+	await openNote(markdownView(other, otherNote));
 	plugin.updateStatusBarIcon();
 	check(next!.hidden, "Grammalecte : navigation proposée dans une note non analysée");
-	active = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { cm: view } });
+	await openNote(markdownView(view, note));
 	plugin.updateStatusBarIcon();
 	check(!next!.hidden && counter!.textContent === "2", "Grammalecte : navigation perdue au retour dans la note");
 	const error = view.dom.querySelector<HTMLElement>(".finition-grammalecte-spelling")!;
@@ -384,9 +387,9 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	document.querySelector<HTMLButtonElement>(".finition-grammalecte-popup-ignore")!.click();
 	await waitFor(() => next!.hidden || next!.disabled, "Grammalecte : navigation toujours active sans faute");
 	check(!view.dom.querySelector(".finition-grammalecte-spelling"), "Grammalecte : faute ignorée toujours soulignée");
-	active = null;
-	plugin.updateStatusBarIcon();
+	await openNote(null);
 	check(counter!.hidden && next!.hidden, "Les contrôles restent visibles sans éditeur");
+	await openNote(markdownView(view, note));
 	const command = (name: string) => {
 		const found = host.commands.find(command => command.name === name);
 		check(found, `Commande absente : ${name}`);
@@ -420,7 +423,7 @@ export async function checkAnalysisNavigation(menuOpened: () => number, getMenu:
 	await plugin.saveSettings();
 	const menusBeforeMusicClick = menuOpened();
 	document.querySelector<HTMLElement>(".finition-status-icon")!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-	check(menuOpened() === menusBeforeMusicClick + 1 && getMenu().some(item => item.title === "Surlignages"), "Le menu musique ne s’ouvre plus après un démarrage sans barre latérale");
+	check(menuOpened() === menusBeforeMusicClick + 1 && getMenu().some(item => item.title === "Formes"), "Le menu musique ne s’ouvre plus après un démarrage sans barre latérale");
 	plugin.onunload();
 	check(!document.body.classList.contains("finition-hide-backlinks-count"), "Masquage des backlinks conservé après déchargement");
 	for (const cleanup of host.cleanup) cleanup();

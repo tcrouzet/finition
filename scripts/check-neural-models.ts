@@ -76,6 +76,8 @@ export async function checkNeuralModels(Plugin: typeof FinitionPlugin): Promise<
 	const container = document.body.createDiv();
 	const tab = new FinitionSettingTab(plugin.app, plugin);
 	tab.containerEl = container;
+	// La détection des CLI redessine les réglages et remplacerait les boutons testés.
+	Object.assign(tab, { detectedCodexPath: null, detectedClaudeCodePath: null });
 	tab.update();
 	container.querySelector<HTMLDetailsElement>('details[data-section="Corrections"]')!.open = true;
 	const row = (name: string) => Array.from(container.querySelectorAll(".setting-item")).find(row => row.querySelector(".setting-item-name")?.textContent === name);

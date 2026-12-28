@@ -74,7 +74,7 @@ export async function checkLinguisticInstallation(Plugin: typeof FinitionPlugin,
 	check(resourceFiles["finition-corrector"].every(file => !file.startsWith("electra/")), "Un modèle privé serait distribué");
 	check(resourcePacks.every(engine => resourceFiles[engine].every(file => resourceSource(engine, file).startsWith(file.endsWith(".bin") ? "scripts/neural/" : "resources/"))), "Données publiques et binaires de préparation mélangés");
 	const fixture = await resourceFixture(false);
-	const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { getValue: () => "", getCursor: () => ({ line: 0, ch: 0 }), posToOffset: () => 0 } });
+	const view = Object.assign(Object.create(MarkdownView.prototype) as MarkdownView, { editor: { getValue: () => "", getSelection: () => "", getCursor: () => ({ line: 0, ch: 0 }), posToOffset: () => 0 } });
 	const workspace = { iterateAllLeaves() {}, getActiveViewOfType: () => null, getMostRecentLeaf: () => ({ view }) };
 	const plugin = new Plugin({ vault: { adapter: fixture.adapter }, workspace } as unknown as App, { id: "finition", name: "Finition", version: "0.4.3", minAppVersion: "1.0.0", description: "", author: "", dir: "test-plugin" });
 	const openedTabs: string[] = [];

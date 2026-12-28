@@ -10,8 +10,9 @@ import { DEFAULT_PALETTE, DEFAULT_SETTINGS, FORM_TYPES, getBuiltinPrompt, getPro
 import { dictionaryDocumentation, dictionaryCommands, dictionaryLabels, isPublicDictionaryKind, publicDictionaryMetadata, type DictionaryKind } from "./dictionaries";
 import { lexiconDocumentation, publicLexiconMetadata } from "./lexicon/dictionaries";
 import AI_MODEL_PRESETS from "./ai/models.json";
-import { CODEX_MODEL, findCodex, listCodexModels, testCodex, type CodexModel } from "./ai/codex";
-import { CLAUDE_CODE_MODEL, findClaudeCode, testClaudeCode } from "./ai/claude-code";
+import { CODEX_MODEL, findCodex, listCodexModels, testCodex } from "./ai/codex";
+import { CLAUDE_CODE_MODEL, findClaudeCode, listClaudeCodeModels, testClaudeCode } from "./ai/claude-code";
+import type { Model } from "./obsidian-toolbox/src/ai/contracts";
 
 type ColorFunctionKey = "hedgingColorIndex" | "stereotypeColorIndex" | "hingeColorIndex" | "copuleColorIndex" | "grammalecteColorIndex" | typeof FORM_TYPES[number]["key"];
 
@@ -48,9 +49,12 @@ export class FinitionSettingTab extends PluginSettingTab {
 	private testingClaudeCode = false;
 	private claudeCodeStatus = "";
 	private disposed = false;
-	private codexModels: CodexModel[] | null = null;
+	private codexModels: Model[] | null = null;
 	private loadingCodexModels = false;
 	private codexModelError = "";
+	private claudeCodeModels: Model[] | null = null;
+	private loadingClaudeCodeModels = false;
+	private claudeCodeModelError = "";
 	private downloadingEngine: ResourcePack | null = null;
 	private changingSynonyms = false;
 	private synonymError = "";
@@ -520,6 +524,25 @@ export class FinitionSettingTab extends PluginSettingTab {
 		}
 	}
 
+	private async loadClaudeCodeModels(): Promise<void> {
+		if (this.disposed || this.loadingClaudeCodeModels) return;
+		this.loadingClaudeCodeModels = true;
+		this.claudeCodeModelError = "";
+		this.update();
+		const configured = this.plugin.settings.claudeCodePath;
+		try {
+			const models = await listClaudeCodeModels(configured);
+			if (configured === this.plugin.settings.claudeCodePath) this.claudeCodeModels = models;
+		} catch (error) {
+			if (configured === this.plugin.settings.claudeCodePath) {
+				this.claudeCodeModels = [];
+				this.claudeCodeModelError = error instanceof Error ? error.message : String(error);
+			}
+		}
+		finally { this.loadingClaudeCodeModels = false; if (!this.disposed) this.update(); }
+		if (this.claudeCodeAvailable && this.claudeCodeModels === null && configured !== this.plugin.settings.claudeCodePath) await this.loadClaudeCodeModels();
+	}
+
 	private async detectClaudeCode(): Promise<void> {
 		if (this.disposed || this.checkingClaudeCode || this.testingClaudeCode) return;
 		const configured = this.plugin.settings.claudeCodePath;
@@ -531,6 +554,8 @@ export class FinitionSettingTab extends PluginSettingTab {
 			const path = await findClaudeCode(configured);
 			if (this.disposed || configured !== this.plugin.settings.claudeCodePath) return;
 			this.detectedClaudeCodePath = path;
+			this.claudeCodeModels = null;
+			this.claudeCodeModelError = "";
 			this.claudeCodeStatus = path ? `Détecté : ${path}` : "Claude Code introuvable. Renseigne son chemin ou installe Claude Code.";
 		} catch (error) {
 			if (configured === this.plugin.settings.claudeCodePath) this.claudeCodeStatus = error instanceof Error ? error.message : String(error);
@@ -538,6 +563,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 			this.checkingClaudeCode = false;
 			if (!this.disposed) this.update();
 		}
+		if (this.claudeCodeAvailable) await this.loadClaudeCodeModels();
 	}
 
 	private async testClaudeCodeConnection(): Promise<void> {
@@ -558,6 +584,48 @@ export class FinitionSettingTab extends PluginSettingTab {
 			this.testingClaudeCode = false;
 			if (!this.disposed) this.update();
 		}
+	}
+
+	private displayCLIModel(containerEl: HTMLElement, cli: { label: "Codex" | "Claude code"; modelKey: "codexModel" | "claudeCodeModel"; effortKey: "codexEffort" | "claudeCodeEffort"; models: Model[] | null; loading: boolean; error: string; reload: () => Promise<void> }): void {
+		const { label, modelKey, effortKey, models, loading } = cli;
+		const settings = this.plugin.settings;
+		new Setting(containerEl).setName(`${label} : modèle`)
+			.setDesc(cli.error || (loading ? `Chargement des modèles ${label}…` : `Pour corrections et synonymes quand ${label} est choisi. Le réglage de ${label} sur la machine reste inchangé.`))
+			.addDropdown(dropdown => {
+				dropdown.addOption("", "Modèle configuré par défaut");
+				for (const model of models ?? []) dropdown.addOption(model.value, model.label);
+				const selected = settings[modelKey];
+				if (selected && !models?.some(model => model.value === selected)) {
+					// Claude Code accepte aussi des alias et identifiants absents de sa liste.
+					const claude = modelKey === "claudeCodeModel";
+					dropdown.addOption(selected, claude ? selected : `${selected} (indisponible)`);
+					if (!claude) dropdown.selectEl.lastElementChild?.setAttribute("disabled", "");
+				}
+				dropdown.setValue(selected).setDisabled(loading).onChange(async value => {
+					settings[modelKey] = value;
+					const efforts = models?.find(model => model.value === value)?.efforts;
+					if (efforts?.length && !efforts.includes(settings[effortKey])) settings[effortKey] = efforts.includes("low") ? "low" : efforts[0];
+					await this.plugin.saveSettings();
+					this.update();
+				});
+			})
+			.addButton(button => button.setButtonText("Recharger").setDisabled(loading).onClick(() => cli.reload()));
+		const efforts = models?.find(model => model.value === settings[modelKey])?.efforts ?? ["low", "medium", "high", "xhigh", "max"];
+		new Setting(containerEl).setName(`${label} : effort de raisonnement`)
+			.setDesc(efforts.length ? "Faible pour une correction rapide ; moyen pour une révision plus approfondie. S’applique aux corrections et synonymes IA. La configuration de la machine reste inchangée." : "Ce modèle ne propose pas de réglage d’effort.")
+			.addDropdown(dropdown => {
+				const labels: Record<string, string> = { none: "Aucun", minimal: "Minimal", low: "Faible", medium: "Moyen", high: "Élevé", xhigh: "Très élevé", max: "Maximum", ultra: "Ultra" };
+				for (const effort of efforts) dropdown.addOption(effort, labels[effort] ?? effort);
+				const selected = settings[effortKey];
+				if (!efforts.includes(selected)) {
+					dropdown.addOption(selected, `${labels[selected] ?? selected} (indisponible)`);
+					dropdown.selectEl.lastElementChild?.setAttribute("disabled", "");
+				}
+				dropdown.setValue(selected).setDisabled(loading || !efforts.length).onChange(async value => {
+					settings[effortKey] = value;
+					await this.plugin.saveSettings();
+				});
+			});
 	}
 
 	private displayAICorrections(containerEl: HTMLElement): void {
@@ -654,41 +722,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 				text.inputEl.onblur = () => { void this.detectCodex(); };
 			});
 		if (this.codexAvailable) {
-			new Setting(containerEl).setName("Codex : modèle")
-				.setDesc(this.codexModelError || (this.loadingCodexModels ? "Chargement des modèles Codex…" : "Pour corrections et synonymes quand Codex est choisi. Le réglage de Codex sur la machine reste inchangé."))
-				.addDropdown(dropdown => {
-					dropdown.addOption("", "Modèle configuré par défaut");
-					for (const model of this.codexModels ?? []) dropdown.addOption(model.value, model.label);
-					const selected = this.plugin.settings.codexModel;
-					if (selected && !this.codexModels?.some(model => model.value === selected)) {
-						dropdown.addOption(selected, `${selected} (indisponible)`);
-						dropdown.selectEl.lastElementChild?.setAttribute("disabled", "");
-					}
-					dropdown.setValue(selected).setDisabled(this.loadingCodexModels).onChange(async value => {
-						this.plugin.settings.codexModel = value;
-						const efforts = this.codexModels?.find(model => model.value === value)?.efforts;
-						if (efforts?.length && !efforts.includes(this.plugin.settings.codexEffort)) this.plugin.settings.codexEffort = efforts.includes("low") ? "low" : efforts[0];
-						await this.plugin.saveSettings();
-						this.update();
-					});
-				})
-				.addButton(button => button.setButtonText("Recharger").setDisabled(this.loadingCodexModels).onClick(() => this.loadCodexModels()));
-			new Setting(containerEl).setName("Codex : effort de raisonnement")
-				.setDesc("Faible pour une correction rapide ; moyen pour une révision plus approfondie. S’applique aux corrections et synonymes IA. La configuration de la machine reste inchangée.")
-				.addDropdown(dropdown => {
-					const labels: Record<string, string> = { none: "Aucun", minimal: "Minimal", low: "Faible", medium: "Moyen", high: "Élevé", xhigh: "Très élevé", max: "Maximum", ultra: "Ultra" };
-					const efforts = this.codexModels?.find(model => model.value === this.plugin.settings.codexModel)?.efforts ?? ["low", "medium", "high", "xhigh", "max"];
-					for (const effort of efforts) dropdown.addOption(effort, labels[effort] ?? effort);
-					const selected = this.plugin.settings.codexEffort;
-					if (!efforts.includes(selected)) {
-						dropdown.addOption(selected, `${labels[selected] ?? selected} (indisponible)`);
-						dropdown.selectEl.lastElementChild?.setAttribute("disabled", "");
-					}
-					dropdown.setValue(selected).setDisabled(this.loadingCodexModels).onChange(async value => {
-						this.plugin.settings.codexEffort = value;
-						await this.plugin.saveSettings();
-					});
-				});
+			this.displayCLIModel(containerEl, { label: "Codex", modelKey: "codexModel", effortKey: "codexEffort", models: this.codexModels, loading: this.loadingCodexModels, error: this.codexModelError, reload: () => this.loadCodexModels() });
 		}
 
 		const claudeConnection = new Setting(containerEl).setName("Claude code : connexion")
@@ -705,12 +739,9 @@ export class FinitionSettingTab extends PluginSettingTab {
 				});
 				text.inputEl.onblur = () => { void this.detectClaudeCode(); };
 			});
-		if (this.claudeCodeAvailable) new Setting(containerEl).setName("Claude code : modèle")
-			.setDesc("Pour corrections et synonymes : alias (sonnet, opus, haiku) ou identifiant complet. Vide : modèle configuré dans Claude code.")
-			.addText(text => text.setValue(this.plugin.settings.claudeCodeModel).setPlaceholder("Modèle configuré par défaut").onChange(async value => {
-				this.plugin.settings.claudeCodeModel = value.trim();
-				await this.plugin.saveSettings();
-			}));
+		if (this.claudeCodeAvailable) {
+			this.displayCLIModel(containerEl, { label: "Claude code", modelKey: "claudeCodeModel", effortKey: "claudeCodeEffort", models: this.claudeCodeModels, loading: this.loadingClaudeCodeModels, error: this.claudeCodeModelError, reload: () => this.loadClaudeCodeModels() });
+		}
 
 		const modelDesc = createFragment();
 		modelDesc.appendChild(
@@ -1328,7 +1359,7 @@ export class FinitionSettingTab extends PluginSettingTab {
 			...this.generalDefinitions(),
 			this.sectionDefinition("Ponctuation", ["Apostrophes validées automatiquement", "Autres ponctuations validées automatiquement", "Validation", "Automatique"], container => this.displayPunctuation(container)),
 			this.sectionDefinition("Corrections", ["Lexique", "Charger un lexique", ...(this.plugin.lexiconDictionaries?.options.map(option => option.name) ?? []), "Dictionnaire Finition", "Moteur d’analyse", "Neuronal", "Structure", "Tricolons", "Grammalecte", "Correcteur neuronal par défaut", "CamemBERT", "Charger un modèle neuronal", "Dictionnaire personnel", ...this.plugin.neuralModelOptions.map(option => option.name)], container => this.displayCorrections(container)),
-			this.sectionDefinition("Corrections IA", ["Clé API Anthropic", "Clé API OpenAI", "Serveur local", "Modèle local", "Modèle Codex", "Claude code : connexion", "Claude code : chemin", "Claude code : modèle", "Modèle par défaut", "Identifiant du modèle personnalisé", "Taille des tronçons (caractères)", "Prompt enregistré", "Prompt de révision", "Modèle pour ce prompt", "Identifiant du modèle pour ce prompt", "Enregistrer sous ce nom"], container => this.displayAICorrections(container)),
+			this.sectionDefinition("Corrections IA", ["Clé API Anthropic", "Clé API OpenAI", "Serveur local", "Modèle local", "Modèle Codex", "Claude code : connexion", "Claude code : chemin", "Claude code : modèle", "Claude code : effort de raisonnement", "Modèle par défaut", "Identifiant du modèle personnalisé", "Taille des tronçons (caractères)", "Prompt enregistré", "Prompt de révision", "Modèle pour ce prompt", "Identifiant du modèle pour ce prompt", "Enregistrer sous ce nom"], container => this.displayAICorrections(container)),
 			this.sectionDefinition("Synonymes", ["Dictionnaire", "Finition", "Charger un dictionnaire", ...this.plugin.synonymDictionaryOptions.map(option => option.name)], container => this.displaySynonyms(container)),
 			...dictionaryCommands.map(kind => this.sectionDefinition(dictionaryLabels[kind], ["Dictionnaire", "Charger un dictionnaire", ...(this.plugin.wordDictionaries?.options.filter(option => option.kind === kind).map(option => option.name) ?? [])], container => this.displayWordDictionary(container, kind))),
 			this.sectionDefinition("Répétitions", ["Compteur des répétitions", "Nombre", "Pourcentage", "Empan de répétition (caractères)", "Longueur minimale d'un mot (caractères)", "Mots-outils"], container => this.displayRepetitions(container)),

@@ -1,3 +1,4 @@
+import { postAI } from "./provider-request";
 /**
  * Appel à l'API OpenAI (Chat Completions) via `requestUrl` (obligatoire dans
  * Obsidian/Electron pour contourner les restrictions CORS de `fetch`).
@@ -27,23 +28,14 @@ interface OpenAICallResult {
 export async function callOpenAI(opts: OpenAICallOptions): Promise<OpenAICallResult> {
 	let timeout: number | undefined;
 	try {
-		const request = requestUrl({
-			url: `${opts.baseUrl ?? "https://api.openai.com/v1"}/chat/completions`,
-			method: "POST",
-			headers: {
-				...(opts.baseUrl ? {} : { Authorization: `Bearer ${opts.apiKey}` }),
-				"content-type": "application/json",
-			},
-			body: JSON.stringify({
+		const request = postAI("chat/completions", opts.apiKey, opts.baseUrl, {
 				model: opts.model,
 				...(opts.baseUrl ? { max_tokens: opts.maxTokens, stream: false } : { max_completion_tokens: opts.maxTokens }),
 				messages: [
 					{ role: "system", content: opts.system },
 					{ role: "user", content: opts.userText },
 				],
-			}),
-			throw: false,
-		});
+		}, requestUrl);
 		const response = await (opts.baseUrl ? Promise.race([
 			request,
 			new Promise<never>((_, reject) => { timeout = window.setTimeout(() => reject(new Error("Le serveur local n’a pas répondu dans les deux minutes.")), 120_000); }),

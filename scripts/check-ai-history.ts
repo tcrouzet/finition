@@ -28,7 +28,9 @@ export function checkAIHistory(): void {
 			const resolved = view.state.doc.toString();
 			for (let cycle = 0; cycle < 2; cycle++) {
 				check(undo(view), `Annuler indisponible : ${kind}, ${action}`);
-				check(view.state.selection.main.empty && view.state.selection.main.head === group.delFrom, "Annuler une décision retourne à l’ancien curseur au lieu de la correction restaurée");
+				// Comportement natif : après avoir rétabli une suppression, Annuler vise la fin du texte restauré.
+				const cursor = action === "accept" && group.insText === null && cycle > 0 ? group.delTo : group.delFrom;
+				check(view.state.selection.main.empty && view.state.selection.main.head === cursor, "Annuler une décision retourne à l’ancien curseur au lieu de la correction restaurée");
 				check(view.state.doc.toString() === source && JSON.stringify(analysis.aiGroups) === JSON.stringify([group]), "Annuler ne restaure pas le texte et la suggestion");
 				check(!!view.dom.querySelector(".toolbox-correction-reject"), "La suggestion annulée ne réapparaît pas");
 				check(redo(view), "Rétablir indisponible");
